@@ -539,6 +539,7 @@ static bool do_profile(struct tevent_context *ev_ctx,
 		       const int argc, const char **argv)
 {
 	int v;
+	NTSTATUS status;
 
 	if (argc != 2) {
 		fprintf(stderr, "Usage: smbcontrol <dest> profile "
@@ -559,7 +560,8 @@ static bool do_profile(struct tevent_context *ev_ctx,
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_PROFILE, &v, sizeof(int));
+	status = messaging_send_profile(msg_ctx, pid, v);
+	return NT_STATUS_IS_OK(status);
 }
 
 /* Return the profiling level */
