@@ -21,10 +21,38 @@ interface messaging
 {
 	const int MSG_TYPE_MASK = 0xFFFF;
 
+	/*
+	 * Message type layout (all values fit into MSG_TYPE_MASK):
+	 *
+	 * 0x0001 - 0x0F9F  message types with the historic (legacy) payload
+	 *                  format. New message types are allocated here,
+	 *                  even if they only ever have an NDR format.
+	 * 0x0FA0 - 0x1387  reserved for the dbwrap messages (4001-4999),
+	 *                  they have no NDR variants in the blocks below.
+	 * 0x2001           MSG_PRINTER_NOTIFY (obsoleted), never reuse it.
+	 * 0x4000 - 0xEFFF  the NDR variants of the message types
+	 *                  0x0001 - 0x0F9F, one block of 0x1000 numbers for
+	 *                  each version of the format, see below.
+	 * 0xF000 - 0xFFFF  MSG_TMP_BASE, temporary source4 endpoints.
+	 *
+	 * The number of the NDR variant of a message type is derived from
+	 * the number of the legacy message type MSG_FOO:
+	 *
+	 *   MSG_FOO_V<n> = MSG_FOO + 0x3000 + n * 0x1000
+	 *
+	 * which means MSG_FOO_V1 = MSG_FOO + 0x4000 (0x4000 - 0x4F9F),
+	 * a future MSG_FOO_V2 will be MSG_FOO + 0x5000 (0x5000 - 0x5F9F),
+	 * and so on up to V10 (0xD000 - 0xDF9F). The first
+	 * block that is still free is 0xE000 - 0xEFFF.
+	 *
+	 * All the MSG_*_V<n> values are listed explicitly in the enum
+	 * below, and only for messages which really have such a format.
+	 */
 	typedef [v1_enum,public] enum {
 
 		/* general messages */
 		MSG_DEBUG			= 0x0001,
+		MSG_DEBUG_V1			= 0x4001,
 		MSG_PING			= 0x0002,
 		MSG_PONG			= 0x0003,
 		MSG_PROFILE			= 0x0004,
@@ -199,6 +227,26 @@ interface messaging
 		 */
 		MSG_TMP_BASE                    = 0xF000
 	} messaging_type;
+
+	/* MSG_DEBUG */
+	typedef [public, v1_enum] enum {
+		MESSAGING_DEBUG_VERSION_1 = 0x00000001
+	} messaging_debug_version_values;
+
+	typedef struct {
+		utf8string debug_string;
+	} messaging_debug_v1;
+
+	typedef [switch_type(messaging_debug_version_values)] union {
+		[case(MESSAGING_DEBUG_VERSION_1)] messaging_debug_v1 info1;
+		[default] ;
+	} messaging_debugU;
+
+	typedef [public] struct {
+		[value(MESSAGING_DEBUG_VERSION_1)] messaging_debug_version_values version;
+		[value(0)] uint32              reserved;
+		[switch_is(version)] messaging_debugU info;
+	} messaging_debug;
 
 	/* messaging struct sent across the sockets and stored in the tdb */
 
