@@ -1292,12 +1292,15 @@ static bool do_shutdown(struct tevent_context *ev_ctx,
 			const struct server_id pid,
 			const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 1) {
 		fprintf(stderr, "Usage: smbcontrol <dest> shutdown\n");
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_SHUTDOWN, NULL, 0);
+	status = messaging_send_shutdown(msg_ctx, pid);
+	return NT_STATUS_IS_OK(status);
 }
 
 /* Notify a driver upgrade */
