@@ -247,6 +247,12 @@ interface cluster_level
 	 * =>
 	 * 0x 01000000 01000000     0000000000000000 00000000  00000000 01000000
 	 *    ^ dbvers ^ union      ^ tv_sec         ^ tv_usec ^ major  ^ minor
+	 *
+	 * The same record for level 1.0 (the message formats of Samba 4.25)
+	 * 0x01000000010000000000000000000000000000000100000000000000
+	 * =>
+	 * 0x 01000000 01000000     0000000000000000 00000000  01000000 00000000
+	 *    ^ dbvers ^ union      ^ tv_sec         ^ tv_usec ^ major  ^ minor
 	 */
 
 	/*
