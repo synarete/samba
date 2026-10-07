@@ -1187,12 +1187,15 @@ static bool do_dmalloc_mark(struct tevent_context *ev_ctx,
 			    const struct server_id pid,
 			    const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 1) {
 		fprintf(stderr, "Usage: smbcontrol <dest> dmalloc-mark\n");
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_REQ_DMALLOC_MARK, NULL, 0);
+	status = messaging_send_req_dmalloc_mark(msg_ctx, pid);
+	return NT_STATUS_IS_OK(status);
 }
 
 /* Perform a dmalloc changed */
@@ -1202,14 +1205,16 @@ static bool do_dmalloc_changed(struct tevent_context *ev_ctx,
 			       const struct server_id pid,
 			       const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 1) {
 		fprintf(stderr, "Usage: smbcontrol <dest> "
 			"dmalloc-log-changed\n");
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_REQ_DMALLOC_LOG_CHANGED,
-			    NULL, 0);
+	status = messaging_send_req_dmalloc_log_changed(msg_ctx, pid);
+	return NT_STATUS_IS_OK(status);
 }
 
 static void print_uint32_cb(struct messaging_context *msg, void *private_data,
