@@ -1566,12 +1566,15 @@ static bool do_reload_config(struct tevent_context *ev_ctx,
 			     const struct server_id pid,
 			     const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 1) {
 		fprintf(stderr, "Usage: smbcontrol <dest> reload-config\n");
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_SMB_CONF_UPDATED, NULL, 0);
+	status = messaging_send_smb_conf_updated(msg_ctx, pid);
+	return NT_STATUS_IS_OK(status);
 }
 
 static bool do_reload_printers(struct tevent_context *ev_ctx,
