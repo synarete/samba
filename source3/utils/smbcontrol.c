@@ -478,12 +478,15 @@ static bool do_election(struct tevent_context *ev_ctx,
 			const struct server_id pid,
 			const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 1) {
 		fprintf(stderr, "Usage: smbcontrol <dest> force-election\n");
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_FORCE_ELECTION, NULL, 0);
+	status = messaging_send_force_election(msg_ctx, pid);
+	return NT_STATUS_IS_OK(status);
 }
 
 /* Ping a samba daemon process */
