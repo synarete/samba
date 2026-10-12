@@ -438,6 +438,7 @@ static bool do_sleep(struct tevent_context *ev_ctx,
 		     const int argc, const char **argv)
 {
 #if defined(DEVELOPER) || defined(ENABLE_SELFTEST)
+	NTSTATUS status;
 	unsigned int seconds;
 	long input;
 	const long MAX_SLEEP = 60 * 60; /* One hour maximum sleep */
@@ -464,10 +465,9 @@ static bool do_sleep(struct tevent_context *ev_ctx,
 		return False;
 	}
 	seconds = input;
-	return send_message(msg_ctx, pid,
-			    MSG_SMB_SLEEP,
-			    &seconds,
-			    sizeof(unsigned int));
+
+	status = messaging_send_smb_sleep(msg_ctx, pid, seconds);
+	return NT_STATUS_IS_OK(status);
 #endif /* DEVELOPER || ENABLE_SELFTEST */
 }
 
