@@ -984,14 +984,16 @@ static bool do_closeshare(struct tevent_context *ev_ctx,
 			  const struct server_id pid,
 			  const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 2) {
 		fprintf(stderr, "Usage: smbcontrol <dest> close-share "
 			"<sharename>\n");
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_SMB_FORCE_TDIS, argv[1],
-			    strlen(argv[1]) + 1);
+	status = messaging_send_force_tdis(msg_ctx, pid, argv[1]);
+	return NT_STATUS_IS_OK(status);
 }
 
 /*
@@ -1004,18 +1006,16 @@ static bool do_close_denied_share(
 	const struct server_id pid,
 	const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 2) {
 		fprintf(stderr, "Usage: smbcontrol <dest> close-denied-share "
 			"<sharename>\n");
 		return False;
 	}
 
-	return send_message(
-		msg_ctx,
-		pid,
-		MSG_SMB_FORCE_TDIS_DENIED,
-		argv[1],
-		strlen(argv[1]) + 1);
+	status = messaging_send_force_tdis_denied(msg_ctx, pid, argv[1]);
+	return NT_STATUS_IS_OK(status);
 }
 
 /* Kill a client by IP address */
@@ -1024,6 +1024,8 @@ static bool do_kill_client_by_ip(struct tevent_context *ev_ctx,
 				 const struct server_id pid,
 				 const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 2) {
 		fprintf(stderr, "Usage: smbcontrol <dest> kill-client-ip "
 			"<IP address>\n");
@@ -1035,8 +1037,8 @@ static bool do_kill_client_by_ip(struct tevent_context *ev_ctx,
 		return false;
 	}
 
-	return send_message(msg_ctx, pid, MSG_SMB_KILL_CLIENT_IP,
-			    argv[1], strlen(argv[1]) + 1);
+	status = messaging_send_kill_client_ip(msg_ctx, pid, argv[1]);
+	return NT_STATUS_IS_OK(status);
 }
 
 /* Tell winbindd an IP got dropped */
