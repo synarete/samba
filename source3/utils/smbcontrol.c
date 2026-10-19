@@ -1736,11 +1736,15 @@ static bool do_notify_cleanup(struct tevent_context *ev_ctx,
 			      const struct server_id pid,
 			      const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 1) {
 		fprintf(stderr, "Usage: smbcontrol smbd notify-cleanup\n");
 		return false;
 	}
-	return send_message(msg_ctx, pid, MSG_SMB_NOTIFY_CLEANUP, NULL, 0);
+
+	status = messaging_send_notify_cleanup(msg_ctx, pid);
+	return NT_STATUS_IS_OK(status);
 }
 
 /* A list of message type supported */
