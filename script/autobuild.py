@@ -9,6 +9,7 @@ import tarfile
 import sys
 import time
 import random
+import shlex
 from optparse import OptionParser
 import smtplib
 import email
@@ -180,6 +181,52 @@ builddirs = {
     "pidl": "pidl",
     "docs-xml": "docs-xml"
 }
+
+def latest_stable_fetch(url):
+    """A shell command that fetches the release this tree upgrades from.
+
+    That is the highest vX-Y-stable branch older than VERSION in the
+    repository at url: 4.26 upgrades from v4-25-stable, 5.0 from the last
+    4.x.  SAMBA_LATEST_STABLE_REF overrides the branch.
+
+    Without url the command fails, but buildlist() refuses to run
+    samba-ctdb-cfl without SAMBA_LATEST_STABLE_URL anyway.
+    """
+    if url is None:
+        return "echo 'SAMBA_LATEST_STABLE_URL is not set' >&2; false"
+
+    url = shlex.quote(url)
+    ref = os.getenv("SAMBA_LATEST_STABLE_REF")
+    if ref is not None:
+        return "git fetch --no-tags --depth=1 %s %s" % (url, ref)
+
+    version = {}
+    with open(os.path.join(gitroot, "VERSION")) as f:
+        for line in f:
+            key, sep, value = line.partition("=")
+            if sep and key.startswith("SAMBA_VERSION_"):
+                version[key] = value.strip()
+
+    major = int(version["SAMBA_VERSION_MAJOR"])
+    minor = int(version["SAMBA_VERSION_MINOR"])
+
+    return (
+        "ref=$(git ls-remote --heads %s 'refs/heads/v*-*-stable' | "
+        "sed -n "
+        "'s|.*refs/heads/v\\([0-9]*\\)-\\([0-9]*\\)-stable$|\\1 \\2|p' | "
+        "awk '$1 < %d || ($1 == %d && $2 < %d)' | "
+        "sort -n -k1,1 -k2,2 | tail -n 1 | "
+        "awk '{ printf \"v%%d-%%d-stable\", $1, $2 }') && "
+        "{ test -n \"$ref\" || "
+        "{ echo 'no stable branch older than %d.%d' >&2; false; }; } && "
+        "git fetch --no-tags --depth=1 %s \"$ref\"" %
+        (url, major, major, minor, major, minor, url))
+
+
+# The repository samba-ctdb-cfl fetches the stable branch from, e.g. a
+# local mirror of upstream.  It's required if samba-ctdb-cfl is one of
+# the tasks, see buildlist().
+latest_stable_url = os.getenv("SAMBA_LATEST_STABLE_URL") or None
 
 ctdb_configure_params = " --enable-developer ${PREFIX}"
 samba_configure_params = " ${ENABLE_COVERAGE} ${PREFIX} --with-profiling-data --with-prometheus-exporter --with-ratelimitd"
@@ -912,6 +959,40 @@ tasks = {
         ],
     },
 
+    "samba-ctdb-cfl": {
+        "dependency": "samba-ctdb-build",
+        "sequence": [
+            ("random-sleep", random_sleep(300, 900)),
+            ("stable-clone", "git clone --quiet --shared --no-checkout "
+                             "${TEST_SOURCE_DIR} latest-stable"),
+            ("stable-fetch", "cd latest-stable && " +
+                             latest_stable_fetch(latest_stable_url)),
+            ("stable-checkout", "cd latest-stable && "
+                                "git checkout --quiet --detach FETCH_HEAD && "
+                                "git log -1 --oneline"),
+        # Same options as samba-ctdb-build, so that the only difference
+        # between the two halves of a mixed cluster is the version.
+            ("stable-configure", "cd latest-stable && "
+                                 "./configure.developer ${PREFIX} "
+                                 "--with-cluster-support "
+                                 "--with-profiling-data "
+                                 "--with-prometheus-exporter"),
+            ("stable-make", "cd latest-stable && make -j"),
+        # the tests roll the stable nodes forward to this build, so say
+        # what each side offers before they start
+            ("levels-new", "cd ${TEST_SOURCE_DIR} && "
+                           "./bin/net clusterlevel features"),
+            ("levels-old", "cd latest-stable && "
+                           "./bin/net clusterlevel features"),
+
+            ("test", make_test(
+                cmd="SELFTEST_LATEST_STABLE_BINDIR="
+                    "\"$(pwd)/latest-stable/bin\" make testonly",
+                include_envs=["cfl_upgrade"])
+            ),
+        ],
+    },
+
     "samba-libs": {
         "sequence": [
             ("random-sleep", random_sleep(300, 900)),
@@ -1445,6 +1526,19 @@ def expand_dependencies(n):
     return deps
 
 
+def check_task_requirements(tasknames):
+    '''fail early if a task can't run in this environment'''
+
+    # samba-ctdb-cfl is part of defaulttasks, it must not be
+    # skipped silently, otherwise a plain autobuild run would
+    # report success without running the rolling upgrade tests.
+    if "samba-ctdb-cfl" in tasknames and latest_stable_url is None:
+        raise Exception("samba-ctdb-cfl needs SAMBA_LATEST_STABLE_URL "
+                        "pointing to a samba.git with the "
+                        "vX-Y-stable branches, set it or select "
+                        "the tasks explicitly")
+
+
 class buildlist(object):
     '''handle build of multiple directories'''
 
@@ -1473,6 +1567,7 @@ class buildlist(object):
         do_debug("given_tasknames: %s" % given_tasknames)
         do_debug("implicit_tasknames: %s" % implicit_tasknames)
         do_debug("tasknames: %s" % tasknames)
+        check_task_requirements(tasknames)
         self.tlist = [builder(n, tasks[n]) for n in tasknames]
 
         if options.retry:
@@ -1872,6 +1967,14 @@ The top commit for the tree that was built was:
     send_email('autobuild[%s] success on %s' % (options.branch, platform.node()),
                text, logs)
 
+
+# before we create or clone anything, see buildlist() for
+# the dependencies, samba-ctdb-cfl is not a dependency of
+# other tasks
+if args:
+    check_task_requirements(args)
+elif not options.restrict_tests:
+    check_task_requirements(defaulttasks)
 
 # get the top commit message, for emails
 top_commit_msg = run_cmd("git log -1", dir=gitroot, output=True)
