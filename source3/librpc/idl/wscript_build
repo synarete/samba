@@ -21,6 +21,8 @@ bld.SAMBA_PIDL_LIST('PIDL',
                     rpc_host.idl
                     ratelimit.idl
                     notifyd.idl
+                    g_lock.idl
+                    dbwrap_watch.idl
                     ''',
                     options='--includedir=%s --header --ndr-parser' % topinclude,
                     output_dir='../gen_ndr',
