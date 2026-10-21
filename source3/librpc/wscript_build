@@ -106,6 +106,7 @@ bld.SAMBA_NDR_ABI('open_files', pidl_options=ndr_abi_pidl_options, deps='NDR_OPE
 bld.SAMBA_NDR_ABI('printer_list', pidl_options=ndr_abi_pidl_options, deps='NDR_PRINTER_LIST')
 bld.SAMBA_NDR_ABI('ratelimit', pidl_options=ndr_abi_pidl_options, deps='NDR_RATELIMIT')
 bld.SAMBA_NDR_ABI('regdb', pidl_options=ndr_abi_pidl_options, deps='NDR_REGDB')
+bld.SAMBA_NDR_ABI('rpc_host', pidl_options=ndr_abi_pidl_options, deps='NDR_RPC_HOST NDR_NAMED_PIPE_AUTH')
 bld.SAMBA_NDR_ABI('rpcd_witness', pidl_options=ndr_abi_pidl_options, deps='NDR_RPCD_WITNESS')
 bld.SAMBA_NDR_ABI('secrets', pidl_options=ndr_abi_pidl_options, deps='NDR_SECRETS')
 bld.SAMBA_NDR_ABI('smbXsrv', pidl_options=ndr_abi_pidl_options, deps='NDR_SMBXSRV')
