@@ -50,6 +50,10 @@ bld.SAMBA3_SUBSYSTEM("NDR_ACCOUNT_POLICY",
                      source='gen_ndr/ndr_account_policy.c',
                      public_deps='ndr')
 
+bld.SAMBA3_SUBSYSTEM("NDR_IDMAP_TDB",
+                     source='gen_ndr/ndr_idmap_tdb.c',
+                     public_deps='ndr')
+
 bld.SAMBA3_SUBSYSTEM('NDR_OPEN_FILES',
 	source='gen_ndr/ndr_open_files.c',
 	public_deps='ndr NDR_SERVER_ID NDR_FILE_ID NDR_SECURITY NDR_SMB2_LEASE_STRUCT'
@@ -85,6 +89,7 @@ bld.SAMBA_NDR_ABI('cluster_level', pidl_options=ndr_abi_pidl_options, deps='NDR_
 bld.SAMBA_NDR_ABI('dbwrap_watch', pidl_options=ndr_abi_pidl_options, deps='NDR_DBWRAP_WATCH')
 bld.SAMBA_NDR_ABI('g_lock', pidl_options=ndr_abi_pidl_options, deps='NDR_G_LOCK')
 bld.SAMBA_NDR_ABI('group_mapping', pidl_options=ndr_abi_pidl_options, deps='NDR_GROUP_MAPPING')
+bld.SAMBA_NDR_ABI('idmap_tdb', pidl_options=ndr_abi_pidl_options, deps='NDR_IDMAP_TDB')
 bld.SAMBA_NDR_ABI('leases_db', pidl_options=ndr_abi_pidl_options, deps='NDR_LEASES_DB')
 bld.SAMBA_NDR_ABI('notifyd', pidl_options=ndr_abi_pidl_options, deps='NDR_NOTIFYD')
 bld.SAMBA_NDR_ABI('open_files', pidl_options=ndr_abi_pidl_options, deps='NDR_OPEN_FILES')
