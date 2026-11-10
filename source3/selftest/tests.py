@@ -22,6 +22,7 @@ import os
 import sys
 import re
 import platform
+import subprocess
 sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(__file__), "../../selftest")))
 import selftesthelpers
 from selftesthelpers import bindir, srcdir, scriptdir, binpath
@@ -95,6 +96,7 @@ with_pthreadpool = ("WITH_PTHREADPOOL" in config_hash)
 
 have_cluster_support = "CLUSTER_SUPPORT" in config_hash
 have_jansson = "HAVE_JANSSON" in config_hash
+have_mixed_cluster_support = bool(os.environ.get("SELFTEST_LATEST_STABLE_BINDIR"))
 
 quic_ko_wrapper = ("QUIC_KO_WRAPPER" in config_hash)
 ngtcp2_environ = {'SOCKET_WRAPPER_ALLOW_DGRAM_SEQPACKET_FALLBACK': '1'}
@@ -2121,6 +2123,106 @@ if have_cluster_support:
                       "script/tests/test_dbwrap_ctdb_parse_record_send.sh"),
          "$CTDB_PREFIX",
          dbwrap_tool])
+
+#
+# The cluster tests, here a rolling upgrade. They manage the nodes over ssh,
+# see samba.tests.cluster, here in cfl_upgrade against its nodes, which
+# selftest/cfl_ssh_fake.sh makes look like real machines, so every make test
+# with cluster support runs the code a real cluster runs. Against a real
+# cluster they run with samba.tests.cluster_run, outside of selftest.
+#
+# The rolling upgrade needs the latest stable build as well, so it is only
+# planned in cfl_upgrade when SELFTEST_LATEST_STABLE_BINDIR names its bin
+# directory. It is planned there once for each way it can go between the two
+# builds, see rolling_upgrade_combinations(), each in a fresh environment:
+# the persistent databases the build under test wrote at a higher level need
+# not be readable by the stable build of the next combination. If the levels
+# cannot be read, it runs once, from the lowest level both builds support.
+#
+def cluster_level_ranges(net_binary):
+    from samba.tests.cluster_levels import parse_ranges
+    # selftest.pl reads the test lists with its wrappers preloaded and
+    # socket_wrapper aborts net there, outside of any environment.
+    env = {k: v for k, v in os.environ.items()
+           if k != "LD_PRELOAD" and "_WRAPPER" not in k}
+    try:
+        out = subprocess.run([net_binary, "--configfile=/dev/null",
+                              "clusterlevel", "features"],
+                             env=env,
+                             stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL,
+                             text=True, errors="replace",
+                             timeout=60).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return parse_ranges(out)
+
+
+def cfl_rolling_upgrade_variants():
+    """(name suffix, environ) for each planned rolling upgrade."""
+    from samba.tests.cluster_levels import (
+        format_level,
+        rolling_upgrade_combinations,
+    )
+    stable_ranges = cluster_level_ranges(
+        os.path.join(os.environ["SELFTEST_LATEST_STABLE_BINDIR"], "net"))
+    new_ranges = cluster_level_ranges(binpath("net"))
+    combinations = rolling_upgrade_combinations(stable_ranges, new_ranges)
+    if not combinations:
+        return [("", {})]
+    variants = []
+    for start, raise_on_stable in combinations:
+        suffix = ".from_%s" % format_level(start)
+        if raise_on_stable:
+            suffix += ".raised_on_stable"
+        variants.append((suffix, {
+            "SAMBA_CLUSTER_START_LEVEL": format_level(start),
+            "SAMBA_CLUSTER_RAISE_ON_STABLE":
+                "yes" if raise_on_stable else "no",
+        }))
+    return variants
+
+
+#
+# What selftest/cfl_ssh_fake.sh needs to stand in for ssh and the helpers
+# of a site. The values are expanded by the shell when the test runs, from
+# what cfl_upgrade exports.
+#
+cfl_ssh_fake_node = "$SAMBA_CLUSTER_FAKE_PREFIX/node.{NODEID}"
+cfl_ssh_fake_environ = {
+    "SAMBA_CLUSTER_DESTRUCTIVE": "yes",
+    "SAMBA_CLUSTER_NODES": "$SAMBA_CLUSTER_FAKE_NODES",
+    "SAMBA_CLUSTER_SSH": "$SAMBA_CLUSTER_FAKE_SCRIPT ssh",
+    "SAMBA_CLUSTER_UPGRADE_PACKAGES":
+        "$SAMBA_CLUSTER_FAKE_SCRIPT upgrade-packages",
+    "SAMBA_CLUSTER_START_SERVICES":
+        "$SAMBA_CLUSTER_FAKE_SCRIPT start-services",
+    "SAMBA_CLUSTER_STOP_SERVICES":
+        "$SAMBA_CLUSTER_FAKE_SCRIPT stop-services",
+    "SAMBA_CLUSTER_RESET_HOOK": "$SAMBA_CLUSTER_FAKE_SCRIPT reset-hook",
+    "SAMBA_CLUSTER_DOMAIN": "$DOMAIN",
+    "SAMBA_CLUSTER_REALM": "$REALM",
+    "SAMBA_CLUSTER_NETBIOS_NAME": "$NETBIOSNAME",
+    "SAMBA_CLUSTER_SMB_USERNAME": "$DC_USERNAME",
+    "SAMBA_CLUSTER_SMB_PASSWORD": "$DC_PASSWORD",
+    "SAMBA_CLUSTER_JOIN_USERNAME": "$DC_USERNAME",
+    "SAMBA_CLUSTER_JOIN_PASSWORD": "$DC_PASSWORD",
+    "SAMBA_CLUSTER_STATEDIR": cfl_ssh_fake_node + "/lockdir",
+    "SAMBA_CLUSTER_ODJ_FILE":
+        "$SAMBA_CLUSTER_FAKE_PREFIX/cfl_ssh_fake/odj.txt",
+}
+# planpythontestsuite() does not quote the values
+cfl_ssh_fake_environ = {k: '"%s"' % v for k, v in cfl_ssh_fake_environ.items()}
+
+if have_cluster_support and have_mixed_cluster_support:
+    for suffix, environ in cfl_rolling_upgrade_variants():
+        environ = dict(cfl_ssh_fake_environ, **environ)
+        planpythontestsuite("cfl_upgrade",
+                            "samba.tests.blackbox.cluster_rolling_upgrade",
+                            name="samba3.blackbox.cluster_rolling_upgrade%s"
+                                 % suffix,
+                            environ=environ)
 
 planpythontestsuite("fileserver_smb1", "samba.tests.smb3unix")
 planpythontestsuite("fileserver_smb1", "samba.tests.reparsepoints")
