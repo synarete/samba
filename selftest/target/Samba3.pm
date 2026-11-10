@@ -691,7 +691,7 @@ sub setup_clustered_samba
 
 	mkdir($prefix, 0777);
 
-	my $ctdb_data = $self->setup_ctdb($prefix, $node_base);
+	my $ctdb_data = $self->setup_ctdb($prefix, $node_base, \@node_builds);
 
 	if (not $ctdb_data) {
 		print "No ctdb data\n";
@@ -889,6 +889,7 @@ sub setup_clustered_samba
 
 	for (my $i=0; $i<@retvals; $i++) {
 		my $node_provision = $retvals[$i];
+		my $node = $nodes->[$i];
 		my $ok;
 
 		# The one-time setup is only needed on node 0,
@@ -902,6 +903,10 @@ sub setup_clustered_samba
 		    winbindd => "yes",
 		    smbd => "yes",
 		    finish_setup => $finish_setup,
+		    # Only a mixed cluster changes the build a node runs;
+		    # elsewhere the daemons start directly, so that valgrind
+		    # and gdb wrap the daemon rather than respawn.sh.
+		    respawn_script => ($mixed ? $node->{RESPAWN_SCRIPT} : undef),
 		    child_cleanup => sub {
 			map {
 			    my $fh = $_->{STDIN_PIPE};
@@ -2782,7 +2787,8 @@ sub read_pid($$)
 # builds up the cmd args to run an s3 binary (i.e. smbd, nmbd, etc)
 sub make_bin_cmd
 {
-	my ($self, $binary, $env_vars, $options, $valgrind, $dont_log_stdout) = @_;
+	my ($self, $binary, $env_vars, $options, $valgrind, $dont_log_stdout,
+	    $respawn) = @_;
 
 	my @optargs = ();
 	if (defined($options)) {
@@ -2800,7 +2806,19 @@ sub make_bin_cmd
 	if (not defined($dont_log_stdout)) {
 		push(@args, "--debug-stdout");
 	}
-	return (@preargs, $binary, @args, @optargs);
+
+	my @bin = ($binary);
+	if (defined($respawn)) {
+		#
+		# Name the daemon instead of giving its path, so that
+		# respawn.sh resolves it against the build the node runs
+		# now rather than the one it was provisioned with.
+		#
+		my ($name) = $binary =~ m{([^/]+)$};
+		@bin = ($respawn, $name);
+	}
+
+	return (@preargs, @bin, @args, @optargs);
 }
 
 sub check_or_start($$) {
@@ -2812,6 +2830,7 @@ sub check_or_start($$) {
 	my $samba_dcerpcd = $args{samba_dcerpcd} // "no";
 	my $finish_setup = $args{finish_setup} // "yes";
 	my $child_cleanup = $args{child_cleanup};
+	my $respawn = $args{respawn_script};
 
 	my $STDIN_READER;
 
@@ -2826,7 +2845,8 @@ sub check_or_start($$) {
 	    $env_vars,
 	    $ENV{SAMBA_DCERPCD_OPTIONS},
 	    $ENV{SAMBA_DCERPCD_VALGRIND},
-	    $ENV{SAMBA_DCERPCD_DONT_LOG_STDOUT});
+	    $ENV{SAMBA_DCERPCD_DONT_LOG_STDOUT},
+	    $respawn);
 	push(@full_cmd, '--libexec-rpcds');
 
 	my $samba_dcerpcd_envs = Samba::get_env_for_process(
@@ -2881,7 +2901,8 @@ sub check_or_start($$) {
 	@full_cmd = $self->make_bin_cmd($binary, $env_vars,
 					 $ENV{WINBINDD_OPTIONS},
 					 $ENV{WINBINDD_VALGRIND},
-					 $ENV{WINBINDD_DONT_LOG_STDOUT});
+					 $ENV{WINBINDD_DONT_LOG_STDOUT},
+					 $respawn);
 
 	# fork and exec() winbindd in the child process
 	$daemon_ctx = {
@@ -2904,7 +2925,8 @@ sub check_or_start($$) {
 	$binary = Samba::bindir_path($self, "smbd");
 	@full_cmd = $self->make_bin_cmd($binary, $env_vars,
 					 $ENV{SMBD_OPTIONS}, $ENV{SMBD_VALGRIND},
-					 $ENV{SMBD_DONT_LOG_STDOUT});
+					 $ENV{SMBD_DONT_LOG_STDOUT},
+					 $respawn);
 
 	# fork and exec() smbd in the child process
 	$daemon_ctx = {
@@ -4629,12 +4651,13 @@ sub finish_setup_after_start($$)
 ##
 ## provision and start of ctdb
 ##
-sub setup_ctdb($$$)
+sub setup_ctdb($$$$)
 {
-	my ($self, $prefix, $node_base) = @_;
-	my $num_nodes = 3;
+	my ($self, $prefix, $node_base, $node_builds) = @_;
+	my $num_nodes = scalar(@{$node_builds});
 
-	my $data = $self->provision_ctdb($prefix, $num_nodes, $node_base);
+	my $data = $self->provision_ctdb($prefix, $num_nodes, $node_base,
+					 $node_builds);
 	$data or return undef;
 
 	my $rc = $self->check_or_start_ctdb($data);
@@ -4652,9 +4675,9 @@ sub setup_ctdb($$$)
 	return $data;
 }
 
-sub provision_ctdb($$$$)
+sub provision_ctdb($$$$$)
 {
-	my ($self, $prefix, $num_nodes, $node_base) = @_;
+	my ($self, $prefix, $num_nodes, $node_base, $node_builds) = @_;
 	my $rc;
 	my $abs_prefix = abs_path($prefix);
 	my $ctdb = abs_path(Samba::bindir_path($self, "ctdb"));
@@ -4773,6 +4796,153 @@ sub provision_ctdb($$$$)
 	}
 
 	my $srcdir_abs = abs_path($self->{srcdir});
+
+	#
+	# A node's daemons are started as
+	#
+	#   timelimit <maxtime> <node>/respawn.sh <daemon> <args...>
+	#
+	# rather than with the daemon's path, so that the build a node runs
+	# can be changed while the environment is up.
+	#
+	# The wrapper takes the place the daemon used to have, which is what
+	# makes a restart invisible to the rest of selftest: it is
+	# timelimit's child, so it is the process group leader timelimit
+	# signals, and timelimit, whose pid is recorded as <DAEMON>_TL_PID,
+	# stays, so teardown_env_samba() keeps working across a restart. It
+	# passes its own stdin on, which is the pipe selftest closes to make
+	# the daemons exit, and it starts nothing new once that pipe is gone.
+	#
+	my $respawn_tmpl = <<'RESPAWN_END';
+#!/bin/bash
+#
+# Run one node daemon, from the build named in @STATE@/bindir.
+#
+# Exit with the daemon when it exits, unless a restart was asked for by
+# creating <daemon>.respawn, in which case wait for <daemon>.hold to go
+# away and then start whichever build bindir names by then.
+#
+
+state="@STATE@"
+
+name="$1"
+if [ -z "$name" ]; then
+	echo "usage: $0 <daemon> [args...]" >&2
+	exit 1
+fi
+shift
+
+#
+# Hold on to our stdin and hand it to the daemon explicitly.
+#
+# It is the pipe selftest closes to make the daemons exit, but a shell
+# gives a background command /dev/null unless it is redirected, and smbd
+# only watches stdin for EOF when it is a pipe or a socket, see
+# smbd_main(). Without this the daemons would never notice the pipe
+# going away.
+#
+exec 3<&0
+
+#
+# Job control, so that the daemon runs in a process group of its own.
+#
+# smbd's killkids() does kill(0, SIGTERM) when the parent goes down, see
+# source3/smbd/server.c, and --no-process-group leaves smbd in our group,
+# so without this taking smbd down takes this script with it and there is
+# nothing left to start the next one. Job control in a script without a
+# terminal is why this is a bash script: /bin/sh need not support it.
+#
+set -m
+
+#
+# Which also means a signal meant for us no longer reaches the daemon, so
+# pass it on. That is the path teardown takes: timelimit signals our
+# process group, which now holds only us.
+#
+pid=
+forward_signal()
+{
+	if [ -n "$pid" ]; then
+		kill -TERM "-$pid" 2>/dev/null
+	fi
+	exit 0
+}
+trap forward_signal TERM INT QUIT
+
+while : ; do
+	bindir=$(cat "$state/bindir") || exit 1
+
+	MAKE_TEST_BINARY="$bindir/$name"
+	export MAKE_TEST_BINARY
+
+	# And the nss_wrapper module of that build: it talks to winbindd,
+	# which need not understand the module of another build.
+	if [ -n "${NSS_WRAPPER_MODULE_SO_PATH:-}" ]; then
+		NSS_WRAPPER_MODULE_SO_PATH="$bindir/plugins/libnss_wrapper_winbind.so.2"
+		export NSS_WRAPPER_MODULE_SO_PATH
+	fi
+
+	"$bindir/$name" "$@" <&3 &
+	pid=$!
+	echo "$pid" >"$state/$name.pid"
+
+	wait "$pid"
+	rc=$?
+
+	if [ ! -e "$state/$name.respawn" ]; then
+		exit $rc
+	fi
+	rm -f "$state/$name.respawn"
+
+	while [ -e "$state/$name.hold" ]; do
+		sleep 1
+	done
+
+	echo "respawn.sh: restarting $name from $(cat "$state/bindir")" >&2
+done
+RESPAWN_END
+
+
+	for (my $i = 0; $i < $num_nodes; $i++) {
+		my $node_prefix = $nodes[$i]->{NODE_PREFIX};
+		my $state = "$node_prefix/respawn";
+
+		unless (mkdir($state) or -d $state) {
+			warn("Unable to create '$state'");
+			return undef;
+		}
+
+		#
+		# The build this node starts from. Everything which starts a
+		# daemon on the node reads it back, so ctdbd and smbd never
+		# disagree about the version.
+		#
+		my $node_self = $node_builds->[$i];
+
+		my $bindir_file = "$state/bindir";
+		unless (open(BINDIR, ">$bindir_file")) {
+			warn("Unable to open '$bindir_file'");
+			return undef;
+		}
+		print BINDIR abs_path($node_self->{bindir}) . "\n";
+		close(BINDIR);
+
+		my $path = "$node_prefix/respawn.sh";
+		my $script = $respawn_tmpl;
+
+		$script =~ s/\@STATE\@/$state/g;
+
+		unless (open(SCRIPT, ">$path")) {
+			warn("Unable to open '$path'");
+			return undef;
+		}
+		print SCRIPT $script;
+		close(SCRIPT);
+		chmod 0755, $path;
+
+		$nodes[$i]->{RESPAWN_SCRIPT} = $path;
+		$nodes[$i]->{RESPAWN_STATE} = $state;
+	}
 
 	#
 	# Helpers used by smbd:FSCTL_SMBTORTURE, see
@@ -4905,6 +5075,30 @@ NODE_SCRIPT_END
 	return \%ret;
 }
 
+#
+# The build a node runs now.
+#
+sub read_respawn_bindir($)
+{
+	my ($node) = @_;
+	my $path = "$node->{RESPAWN_STATE}/bindir";
+
+	unless (open(BINDIR, "<$path")) {
+		warn("Unable to open '$path'");
+		return undef;
+	}
+	my $bindir = <BINDIR>;
+	close(BINDIR);
+
+	if (not defined($bindir)) {
+		warn("'$path' is empty");
+		return undef;
+	}
+	chomp($bindir);
+
+	return $bindir;
+}
+
 sub check_or_start_ctdb($$) {
 	my ($self, $data) = @_;
 
@@ -4921,6 +5115,16 @@ sub check_or_start_ctdb($$) {
 
 		$node->{STDIN_PIPE} = $data->{CTDB_STDIN_PIPE};
 
+		#
+		# Each node may run a different Samba build, so start the
+		# ctdbd, and use the ctdb tool, of the build this node runs.
+		#
+		my $bindir = read_respawn_bindir($node);
+		if (not defined($bindir)) {
+			teardown_env_ctdb($self, $data);
+			return 0;
+		}
+
 		my $cmd = "ctdb/tests/local_daemons.sh";
 		my @full_cmd = ("$cmd", "$prefix", "start", "$i");
 		my $daemon_ctx = {
@@ -4929,7 +5133,10 @@ sub check_or_start_ctdb($$) {
 			FULL_CMD => [ @full_cmd ],
 			TEE_STDOUT => 1,
 			LOG_FILE => "/dev/null",
-			ENV_VARS => {},
+			ENV_VARS => {
+				CTDBD => "$bindir/ctdbd",
+				CTDB => "$bindir/ctdb",
+			},
 		};
 
 		print "STARTING CTDBD (node ${i})\n";
