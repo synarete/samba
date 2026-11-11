@@ -2125,19 +2125,21 @@ if have_cluster_support:
          dbwrap_tool])
 
 #
-# The cluster tests, here a rolling upgrade. They manage the nodes over ssh,
-# see samba.tests.cluster, here in cfl_upgrade against its nodes, which
-# selftest/cfl_ssh_fake.sh makes look like real machines, so every make test
-# with cluster support runs the code a real cluster runs. Against a real
-# cluster they run with samba.tests.cluster_run, outside of selftest.
+# The cluster tests: a rolling upgrade and the same file opened from nodes
+# on two builds. They manage the nodes over ssh, see samba.tests.cluster,
+# here in cfl_upgrade against its nodes, which selftest/cfl_ssh_fake.sh
+# makes look like real machines, so every make test with cluster support
+# runs the code a real cluster runs. Against a real cluster they run with
+# samba.tests.cluster_run, outside of selftest.
 #
-# The rolling upgrade needs the latest stable build as well, so it is only
-# planned in cfl_upgrade when SELFTEST_LATEST_STABLE_BINDIR names its bin
-# directory. It is planned there once for each way it can go between the two
-# builds, see rolling_upgrade_combinations(), each in a fresh environment:
-# the persistent databases the build under test wrote at a higher level need
-# not be readable by the stable build of the next combination. If the levels
-# cannot be read, it runs once, from the lowest level both builds support.
+# Both need the latest stable build as well, so they are only planned in
+# cfl_upgrade when SELFTEST_LATEST_STABLE_BINDIR names its bin directory.
+# The rolling upgrade is planned there once for each way it can go between
+# the two builds, see rolling_upgrade_combinations(), each in a fresh
+# environment: the persistent databases the build under test wrote at a
+# higher level need not be readable by the stable build of the next
+# combination. If the levels cannot be read, it runs once, from the lowest
+# level both builds support.
 #
 def cluster_level_ranges(net_binary):
     from samba.tests.cluster_levels import parse_ranges
@@ -2223,6 +2225,10 @@ if have_cluster_support and have_mixed_cluster_support:
                             name="samba.tests.cfl.rolling_upgrade%s"
                                  % suffix,
                             environ=environ)
+    planpythontestsuite("cfl_upgrade",
+                        "samba.tests.blackbox.cluster_cross_node_locking",
+                        name="samba3.blackbox.cluster_cross_node_locking",
+                        environ=cfl_ssh_fake_environ)
 
 planpythontestsuite("fileserver_smb1", "samba.tests.smb3unix")
 planpythontestsuite("fileserver_smb1", "samba.tests.reparsepoints")
