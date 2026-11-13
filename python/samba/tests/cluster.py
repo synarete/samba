@@ -205,7 +205,8 @@ selftest/target/Samba3.pm writes such a configuration for selftest:
  - "machine password timeout = 0": the offline join of each reset
    restores the machine password of the provisioning data, which a
    password the nodes changed themselves would make outdated,
- - the share [cfl] on the cluster filesystem, writable for
+ - the shares [cfl] and [cfl_ca], the latter with "continuous
+   availability = yes", on the cluster filesystem, writable for
    SAMBA_CLUSTER_SMB_USERNAME.
 
 SAMBA_CLUSTER_STATEDIR may contain {NODEID}, which is replaced by the
@@ -722,9 +723,10 @@ class Cluster:
     STABLE = "stable"
     NEW = "new"
 
-    # Every test uses the same share, see cfl_node_conf() in
-    # selftest/target/Samba3.pm.
+    # The shares the tests use, see cfl_node_conf() in
+    # selftest/target/Samba3.pm. ca_share is continuously available.
     share = "cfl"
+    ca_share = "cfl_ca"
 
     def __init__(self):
         self.nodes = []
@@ -734,8 +736,9 @@ class Cluster:
         self._authfile = None
         self._new_ranges = None
 
-    def smb_conn(self, node):
-        """An SMB connection from this process to the test share on node."""
+    def smb_conn(self, node, share=None):
+        """An SMB connection from this process to a share on node, by
+        default the test share."""
         lp = s3param.get_context()
         lp.load(self.client_conf())
         creds = credentials.Credentials()
@@ -743,7 +746,7 @@ class Cluster:
         creds.set_domain(self.domain)
         creds.set_username(self.username)
         creds.set_password(self.password)
-        return libsmb.Conn(node.name, self.share, lp, creds)
+        return libsmb.Conn(node.name, share or self.share, lp, creds)
 
     @staticmethod
     def client_binary(name):
@@ -980,6 +983,7 @@ class Cluster:
     }
     REQUIRED_SHARES = {
         share: {},
+        ca_share: {"continuous availability": "yes"},
     }
 
     def check_config(self, node):
