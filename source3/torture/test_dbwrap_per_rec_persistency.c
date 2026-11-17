@@ -73,37 +73,35 @@ static bool wipe_db(struct test_ctx *ctx,
 
 static bool open_db(struct test_ctx *ctx)
 {
-	struct db_context *watched_db = NULL;
+	uint64_t dbwrap_flags = DBWRAP_FLAG_PER_REC_PERSISTENT;
 
 	TALLOC_FREE(ctx->db);
 
-	ctx->db = db_open(talloc_tos(),
+	if (ctx->watched) {
+		dbwrap_flags |= DBWRAP_FLAG_WATCHED;
+	}
+
+	/*
+	 * The watched layer should use the event and
+	 * messaging context of the test, db_open()
+	 * would use the global ones.
+	 */
+	ctx->db = db_open_ex(talloc_tos(),
+			     ctx->ev,
+			     ctx->msg,
+			     NULL, /* ctdb_conn_ex */
 			     ctx->dbname,
 			     0,
 			     TDB_CLEAR_IF_FIRST,
 			     O_CREAT | O_RDWR,
 			     0644,
 			     DBWRAP_LOCK_ORDER_1,
-			     DBWRAP_FLAG_PER_REC_PERSISTENT);
+			     dbwrap_flags);
 	if (ctx->db == NULL) {
-		fprintf(stderr, "db_open failed: %s\n",
+		fprintf(stderr, "db_open_ex failed: %s\n",
 			strerror(errno));
 		return false;
 	}
-
-	if (!ctx->watched) {
-		return true;
-	}
-
-	watched_db = db_open_watched(talloc_tos(),
-				     &ctx->db,
-				     ctx->msg);
-	if (watched_db == NULL) {
-		fprintf(stderr, "db_open_watched failed: %s\n",
-			strerror(errno));
-		return false;
-	}
-	ctx->db = watched_db;
 
 	return true;
 }
@@ -673,7 +671,23 @@ do_tests:
 	LOG_OK(ok, "test_traverse");
 
 	if (!ctx->watched) {
+		/*
+		 * The watched records have a different format,
+		 * so they use their own database.
+		 */
+		if (!lp_clustering()) {
+			unlink(ctx->dbname);
+			unlink(ctx->pdbname);
+		} else {
+			wipe_db(ctx,
+				(struct dbwrap_wipe_flags){
+					.wipe_default=true,
+					.wipe_persistent_backup_db=true,
+				});
+		}
 		ctx->watched = true;
+		ctx->dbname = "test_per_rec_persistency_watched.tdb";
+		ctx->pdbname = "test_per_rec_persistency_watched_persistent.tdb";
 		goto do_tests;
 	}
 
