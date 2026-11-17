@@ -247,6 +247,25 @@ struct g_lock_ctx *g_lock_ctx_init_db(TALLOC_CTX *mem_ctx,
 
 	SMB_ASSERT((dbwrap_flags & DBWRAP_FLAG_LAYERS) == 0);
 
+	if (msg == NULL) {
+		/*
+		 * Without msg db_open_ex_layer() would use
+		 * global_messaging_context() for the watched layer,
+		 * while ctx->msg would be NULL for g_lock_lock().
+		 *
+		 * Readers like 'net tdb locking' pass
+		 * global_messaging_context(), which is NULL for
+		 * non-root users without clustering. They can't open
+		 * the root only databases anyway, so we fail with a
+		 * clean error for them, writers always need msg.
+		 */
+		DBG_ERR("Can't open %s without a messaging context\n",
+			name);
+		SMB_ASSERT((open_flags & O_ACCMODE) == O_RDONLY);
+		errno = EACCES;
+		return NULL;
+	}
+
 	db = db_open_ex(mem_ctx,
 			ev_ctx_ex,
 			msg,
