@@ -25,7 +25,6 @@
 
 #include "lib/replace/replace.h"
 #include "lib/util/bytearray.h"
-#include "lib/util/byteorder.h"
 
 static void torture_pull_le_u8(void **state)
 {
@@ -499,68 +498,6 @@ static void torture_bswap_u64(void **state)
 	assert_int_equal(result, PULL_BE_U64(data, 0));
 }
 
-/*
- * BSWAP_U16() and BSWAP_U32() replace SREV() and IREV()
- * from byteorder.h, this test will be removed together
- * with them.
- *
- * BREV() is not compared, it shifts the uint32_t result
- * of IREV() by 32 bits, which is undefined behaviour.
- */
-static void torture_bswap_vs_rev(void **state)
-{
-	uint64_t v = 0;
-	size_t i;
-
-	(void)state;
-
-	/* single bits and pairs of adjacent bits */
-	for (i = 0; i < 32; i++) {
-		uint32_t b1 = UINT32_C(1) << i;
-		uint32_t b2 = UINT32_C(3) << i;
-
-		assert_int_equal(BSWAP_U32(b1), IREV(b1));
-		assert_int_equal(BSWAP_U32(b2), IREV(b2));
-		assert_int_equal(BSWAP_U16(b1), SREV(b1 & 0xffff));
-		assert_int_equal(BSWAP_U16(b2), SREV(b2 & 0xffff));
-	}
-
-	/* pseudo random values */
-	v = UINT64_C(0x0123456789abcdef);
-	for (i = 0; i < 100000; i++) {
-		uint32_t u32 = (uint32_t)(v >> 32);
-		uint16_t u16 = (uint16_t)(v >> 16);
-		int32_t i32 = (int32_t)u32;
-
-		assert_int_equal(BSWAP_U32(u32), IREV(u32));
-		assert_int_equal(BSWAP_U16(u16), SREV(u16));
-
-		/*
-		 * Signed values, e.g. source3/winbindd/idmap_tdb.c
-		 * used IREV() on int32_t values.
-		 */
-		assert_int_equal((int32_t)BSWAP_U32(i32),
-				 (int32_t)IREV(i32));
-
-		/* BSWAP_U64() swaps and exchanges the 32 bit halves */
-		assert_int_equal(BSWAP_U64(v),
-				 ((uint64_t)IREV(v) << 32) |
-				 IREV(v >> 32));
-
-		/* 64 bit LCG (Knuth MMIX) */
-		v = v * UINT64_C(6364136223846793005) +
-		    UINT64_C(1442695040888963407);
-	}
-
-	/* edge cases */
-	assert_int_equal(BSWAP_U32(0), IREV(0));
-	assert_int_equal(BSWAP_U32(UINT32_MAX), IREV(UINT32_MAX));
-	assert_int_equal((int32_t)BSWAP_U32(INT32_MIN),
-			 (int32_t)IREV(INT32_MIN));
-	assert_int_equal((int32_t)BSWAP_U32(-1), (int32_t)IREV(-1));
-	assert_int_equal(BSWAP_U16(UINT16_MAX), SREV(UINT16_MAX));
-}
-
 int main(int argc, char *argv[])
 {
 	int rc;
@@ -588,7 +525,6 @@ int main(int argc, char *argv[])
 		cmocka_unit_test(torture_bswap_u16),
 		cmocka_unit_test(torture_bswap_u32),
 		cmocka_unit_test(torture_bswap_u64),
-		cmocka_unit_test(torture_bswap_vs_rev),
 	};
 
 	if (argc == 2) {
