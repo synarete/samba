@@ -737,11 +737,18 @@ const char *dbwrap_name(struct db_context *db)
  * Check the database uses exactly the given layer,
  * DBWRAP_FLAG_WATCHED or DBWRAP_FLAG_G_LOCK, which
  * db_open_ex() created on top of the backend.
+ *
+ * Databases only used by the current process can use
+ * any layer.
  */
 bool dbwrap_uses_layer(struct db_context *db, uint64_t layer)
 {
 	SMB_ASSERT(layer == DBWRAP_FLAG_WATCHED ||
 		   layer == DBWRAP_FLAG_G_LOCK);
+
+	if (db->process_private) {
+		return true;
+	}
 
 	return (db->flags & DBWRAP_FLAG_LAYERS) == layer;
 }
