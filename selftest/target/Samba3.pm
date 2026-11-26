@@ -167,6 +167,64 @@ sub teardown_env_samba($$)
 	return 0;
 }
 
+#
+# Whether $pid is $name of the node in $node_prefix: the pidfile outlives
+# the daemon, so the pid may be another process by now. ctdbd finds its
+# node through CTDB_BASE, the Samba daemons through their configuration.
+#
+sub is_node_daemon($$$)
+{
+	my ($pid, $name, $node_prefix) = @_;
+
+	my $exe = readlink("/proc/$pid/exe");
+	return 0 unless (defined($exe));
+	$exe =~ s/ \(deleted\)$//;
+	return 0 unless ($exe =~ m{/\Q$name\E$});
+
+	my ($file, $want) = ($name eq "ctdbd") ?
+		("environ", "CTDB_BASE=$node_prefix") :
+		("cmdline", "--configfile=$node_prefix/lib/server.conf");
+	open(my $fh, "<", "/proc/$pid/$file") or return 0;
+	my $data = do { local $/; <$fh> };
+	close($fh);
+
+	return scalar(grep { $_ eq $want } split(/\0/, $data // ""));
+}
+
+#
+# Make sure a daemon of a clustered node is gone: TERM, wait up to ten
+# seconds, then KILL. $group: signal its process group, not just it.
+#
+sub kill_node_leftover($$$$$)
+{
+	my ($name, $pidfile, $group, $node, $node_prefix) = @_;
+
+	return unless (-e $pidfile);
+
+	open(PIDFILE, "<$pidfile") or return;
+	my $pid = <PIDFILE>;
+	close(PIDFILE);
+
+	return unless (defined($pid));
+	chomp($pid);
+	return unless ($pid =~ /^\d+$/);
+	return unless (kill(0, $pid));
+	return unless (is_node_daemon($pid, $name, $node_prefix));
+
+	warn("$name pid $pid on node $node did not stop, terminating it");
+
+	my $target = $group ? -$pid : $pid;
+	kill("TERM", $target);
+	for (my $t = 0; $t < 10; $t++) {
+		last unless (kill(0, $pid));
+		sleep(1);
+	}
+	if (kill(0, $pid)) {
+		warn("$name pid $pid still there, killing");
+		kill("KILL", $target);
+	}
+}
+
 sub teardown_env_ctdb($$)
 {
 	my ($self, $data) = @_;
@@ -179,6 +237,74 @@ sub teardown_env_ctdb($$)
 			if (defined($nodes->[$i])) {
 				$self->teardown_env_samba($nodes->[$i]);
 			}
+		}
+	}
+
+	my $prefix = $data->{CTDB_PREFIX};
+	if (defined($prefix)) {
+		my $nodes = $data->{CTDB_NODES};
+		my $num_nodes = $data->{NUM_NODES} // 0;
+		my @node_prefixes = ();
+
+		for (my $i = 0; $i < $num_nodes; $i++) {
+			$node_prefixes[$i] = "$prefix/node.$i";
+			if (defined($nodes) and defined($nodes->[$i])) {
+				$node_prefixes[$i] = $nodes->[$i]->{NODE_PREFIX};
+			}
+		}
+
+		#
+		# The Samba daemons first, as on a real node. respawn.sh
+		# gives each of them a process group of its own, so an
+		# orphan is possible if the wrapper ever goes away first.
+		#
+		for (my $i = 0; $i < $num_nodes; $i++) {
+			foreach my $daemon (@cluster_node_daemons) {
+				kill_node_leftover($daemon,
+					"$node_prefixes[$i]/respawn/$daemon.pid",
+					1, $i, $node_prefixes[$i]);
+			}
+		}
+
+		#
+		# A node which was upgraded runs a ctdbd started by
+		# selftest/cfl_ssh_fake.sh rather than by check_or_start_ctdb(),
+		# and that one does not hold the pipe below, so closing it would
+		# leave the node running. Ask them all to shut down first;
+		# closing the pipe still covers whatever did not hear it.
+		#
+		my $cmd = "ctdb/tests/local_daemons.sh $prefix stop all";
+
+		print STDERR "STOPPING CTDBD (all nodes)\n";
+
+		#
+		# local_daemons.sh works CTDB_SOCKET and CTDB_BASE out per
+		# node and does not like them set already, and
+		# Samba::export_envvars() leaves node 0's in our own
+		# environment after a test has run.
+		#
+		delete local $ENV{CTDB_SOCKET};
+		delete local $ENV{CTDB_BASE};
+
+		my $rc = system($cmd);
+		if ($rc != 0) {
+			warn("\"$cmd\" failed: $rc");
+		}
+
+		#
+		# "ctdb shutdown" waits for ctdbd to go away, but a broken
+		# cluster can keep it from going: ctdb_shutdown_takeover()
+		# waits for a takeover run, up to the shutdown failover
+		# timeout, and the tool gives up after its maxruntime. A node
+		# left behind would take its databases and sockets into the
+		# next environment, which RESETUP_ENV and
+		# --resetup-environment both make a real possibility, so
+		# make sure of it.
+		#
+		for (my $i = 0; $i < $num_nodes; $i++) {
+			kill_node_leftover("ctdbd",
+				"$node_prefixes[$i]/run/ctdbd.pid", 0, $i,
+				$node_prefixes[$i]);
 		}
 	}
 
