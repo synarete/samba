@@ -73,6 +73,16 @@ sub new($$) {
 	return $self;
 }
 
+#
+# The daemons a clustered node runs, by binary name.
+#
+# check_or_start() starts these three for every node, see
+# setup_clustered_samba(); nmbd is not one of them. respawn.sh and
+# node_samba.sh keep the same list, so that a restart on another build
+# replaces exactly what was started.
+#
+my @cluster_node_daemons = ("samba-dcerpcd", "winbindd", "smbd");
+
 sub teardown_env($$)
 {
 	my ($self, $envvars) = @_;
@@ -645,7 +655,9 @@ sub setup_clustered_samba
 
 	#
 	# The build each node runs: this one, except for the nodes $mixed
-	# lists, which run the stable build.
+	# lists, which run the stable build. With $mixed defined, even as
+	# an empty list, the nodes run like those of a real cluster, from
+	# respawn.sh and with cfl_node_conf().
 	#
 	my @node_builds = ($self) x 3;
 
@@ -4821,6 +4833,8 @@ sub provision_ctdb($$$$$)
 # Exit with the daemon when it exits, unless a restart was asked for by
 # creating <daemon>.respawn, in which case wait for <daemon>.hold to go
 # away and then start whichever build bindir names by then.
+# node_samba.sh uses the hold to keep the daemons down, e.g. until the node
+# has rejoined the cluster on another build.
 #
 
 state="@STATE@"
@@ -4928,6 +4942,33 @@ RESPAWN_END
 		}
 		print BINDIR abs_path($node_self->{bindir}) . "\n";
 		close(BINDIR);
+
+		#
+		# ctdb refuses to run a cluster whose nodes do not agree on
+		# their major.minor version: ctdb_request_keepalive() shuts
+		# the newcomer down with
+		#
+		#   Keepalive version mismatch 0x0004001a != 0x00040019
+		#   CTDB Cluster with mixed versions, cannot continue
+		#
+		# which is exactly what a node coming back on a new build
+		# is. AllowMixedVersions turns that off, the way 'allow
+		# unsafe cluster upgrade' turns off smbd's version claim,
+		# and an upgrade is what both are for.
+		#
+		# Only for a mixed environment. Everywhere else the check is
+		# worth keeping.
+		#
+		if (grep { $_ != $self } @{$node_builds}) {
+			my $tunables = "$node_prefix/ctdb.tunables";
+
+			unless (open(TUNABLES, ">$tunables")) {
+				warn("Unable to open '$tunables'");
+				return undef;
+			}
+			print TUNABLES "AllowMixedVersions = 1\n";
+			close(TUNABLES);
+		}
 
 		my $path = "$node_prefix/respawn.sh";
 		my $script = $respawn_tmpl;
@@ -5047,6 +5088,164 @@ NODE_SCRIPT_END
 		close(SCRIPT);
 		chmod 0755, $path;
 	}
+
+	#
+	# Stop or start the Samba daemons of one node while its ctdbd keeps
+	# running, e.g. for a test which changes cluster_level.tdb, which
+	# has to happen while no Samba process has the level cached. It
+	# uses respawn.sh's hold file to keep the daemons down, so only
+	# the nodes of a cluster started with respawn.sh support it.
+	#
+	my $node_samba_tmpl = <<'NODE_SAMBA_END';
+#!/bin/sh
+#
+# Stop or start the Samba daemons of ctdb node $2:
+#
+#   node_samba.sh stop <pnn>
+#   node_samba.sh start <pnn>
+#
+# ctdbd keeps running. "stop" keeps the daemons down with respawn.sh's
+# hold file until "start", which waits for smbd and winbindd to answer.
+# Both work with the build the node runs now, see respawn/bindir.
+#
+
+prefix="@PREFIX@"
+daemons="@DAEMONS@"
+timeout=90
+
+action="$1"
+pnn="$2"
+if [ -z "$pnn" ]; then
+	echo "usage: $0 stop|start <pnn>" >&2
+	exit 1
+fi
+
+node="$prefix/node.$pnn"
+state="$node/respawn"
+conf="$node/lib/server.conf"
+
+# The pid respawn.sh recorded for daemon $1, if it is still that daemon
+# of this node: the pidfile outlives the daemon, and the pid may have
+# been reused by now.
+daemon_pid()
+{
+	_pid=$(cat "$state/$1.pid" 2>/dev/null) || return 0
+	{ tr '\0' '\n' <"/proc/$_pid/cmdline"; } 2>/dev/null |
+		grep -qxF -- "--configfile=$conf" && echo "$_pid"
+	return 0
+}
+
+# Wait for a condition, $1 seconds, $2 a description, rest the test.
+wait_for()
+{
+	_t="$1"
+	_desc="$2"
+	shift 2
+
+	_limit="$_t"
+	while [ "$_t" -gt 0 ]; do
+		if "$@"; then
+			return 0
+		fi
+		sleep 1
+		_t=$((_t - 1))
+	done
+
+	echo "Timed out after ${_limit}s waiting for $_desc" >&2
+	return 1
+}
+
+samba_stop()
+{
+	for d in $daemons; do
+		touch "$state/$d.hold"
+	done
+
+	for d in $daemons; do
+		pid=$(daemon_pid "$d")
+		[ -n "$pid" ] || continue
+
+		#
+		# Only for a daemon which runs: respawn.sh removes this
+		# when the daemon exits, a leftover would restart the next
+		# one when it exits at teardown.
+		#
+		touch "$state/$d.respawn"
+		kill -TERM "$pid" 2>/dev/null
+		wait_for "$timeout" "$d on node $pnn to exit" \
+			sh -c "! kill -0 $pid 2>/dev/null" || return 1
+	done
+}
+
+#
+# smbd answering says it got past cluster_level_db_check() and has a
+# messaging context.
+#
+smbd_answers()
+{
+	UID_WRAPPER_INITIAL_RUID=0 UID_WRAPPER_INITIAL_EUID=0 \
+		"$bindir/smbcontrol" "--configfile=$conf" smbd ping \
+		>/dev/null 2>&1
+}
+
+#
+# And winbindd, which authenticates the domain users the tests connect
+# with.
+#
+winbindd_answers()
+{
+	SELFTEST_WINBINDD_SOCKET_DIR="$node/wbsock" \
+		"$bindir/wbinfo" --ping-dc >/dev/null 2>&1
+}
+
+samba_start()
+{
+	bindir=$(cat "$state/bindir") || return 1
+
+	for d in $daemons; do
+		rm -f "$state/$d.hold"
+	done
+
+	wait_for "$timeout" "smbd on node $pnn" smbd_answers || {
+		tail -n 50 "$node/smbd_test.log" >&2 2>/dev/null
+		return 1
+	}
+
+	wait_for "$timeout" "winbindd on node $pnn" winbindd_answers || {
+		tail -n 50 "$node/winbindd_test.log" >&2 2>/dev/null
+		return 1
+	}
+}
+
+case "$action" in
+stop)
+	samba_stop || exit 1
+	;;
+start)
+	samba_start || exit 1
+	;;
+*)
+	echo "usage: $0 stop|start <pnn>" >&2
+	exit 1
+	;;
+esac
+
+exit 0
+NODE_SAMBA_END
+
+	my $daemons = join(" ", @cluster_node_daemons);
+	my $node_samba_path = "$abs_prefix/node_samba.sh";
+
+	$node_samba_tmpl =~ s/\@PREFIX\@/$abs_prefix/g;
+	$node_samba_tmpl =~ s/\@DAEMONS\@/$daemons/g;
+
+	unless (open(SCRIPT, ">$node_samba_path")) {
+		warn("Unable to open '$node_samba_path'");
+		return undef;
+	}
+	print SCRIPT $node_samba_tmpl;
+	close(SCRIPT);
+	chmod 0755, $node_samba_path;
 
 	my %ret = ();
 
