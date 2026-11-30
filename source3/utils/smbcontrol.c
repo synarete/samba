@@ -1410,6 +1410,7 @@ static bool do_winbind_online(struct tevent_context *ev_ctx,
 {
 	TDB_CONTEXT *tdb;
 	char *db_path;
+	NTSTATUS status;
 
 	if (argc != 1) {
 		fprintf(stderr, "Usage: smbcontrol winbindd online\n");
@@ -1436,7 +1437,8 @@ static bool do_winbind_online(struct tevent_context *ev_ctx,
 	tdb_delete_bystring(tdb, "WINBINDD_OFFLINE");
 	tdb_close(tdb);
 
-	return send_message(msg_ctx, pid, MSG_WINBIND_ONLINE, NULL, 0);
+	status = messaging_send_winbind_online(msg_ctx, pid, NULL);
+	return NT_STATUS_IS_OK(status);
 }
 
 static bool do_winbind_offline(struct tevent_context *ev_ctx,
@@ -1484,6 +1486,7 @@ static bool do_winbind_offline(struct tevent_context *ev_ctx,
 	   5 times. */
 
 	for (retry = 0; retry < 5; retry++) {
+		NTSTATUS status;
 		uint8_t buf[4];
 		TDB_DATA d = { .dptr = buf, .dsize = sizeof(buf) };
 
@@ -1491,8 +1494,8 @@ static bool do_winbind_offline(struct tevent_context *ev_ctx,
 
 		tdb_store_bystring(tdb, "WINBINDD_OFFLINE", d, TDB_INSERT);
 
-		ret = send_message(msg_ctx, pid, MSG_WINBIND_OFFLINE,
-				   NULL, 0);
+		status = messaging_send_winbind_offline(msg_ctx, pid, NULL);
+		ret = NT_STATUS_IS_OK(status);
 
 		/* Check that the entry "WINBINDD_OFFLINE" still exists. */
 		d = tdb_fetch_bystring( tdb, "WINBINDD_OFFLINE" );

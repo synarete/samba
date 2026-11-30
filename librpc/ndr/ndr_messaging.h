@@ -464,4 +464,48 @@ enum ndr_err_code messaging_winbind_disconnect_dc_pull(
 	const DATA_BLOB *blob,
 	struct messaging_winbind_disconnect_dc *msg);
 
+enum ndr_err_code messaging_winbind_online_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_online *msg,
+	const char *domain,
+	DATA_BLOB *blob);
+
+enum ndr_err_code messaging_winbind_online_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_online *msg);
+
+enum ndr_err_code messaging_winbind_offline_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_offline *msg,
+	const char *domain,
+	DATA_BLOB *blob);
+
+enum ndr_err_code messaging_winbind_offline_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_offline *msg);
+
+enum ndr_err_code messaging_winbind_domain_online_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_domain_online *msg,
+	const char *domain,
+	DATA_BLOB *blob);
+
+enum ndr_err_code messaging_winbind_domain_online_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_domain_online *msg);
+
+enum ndr_err_code messaging_winbind_domain_offline_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_domain_offline *msg,
+	const char *domain,
+	DATA_BLOB *blob);
+
+enum ndr_err_code messaging_winbind_domain_offline_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_domain_offline *msg);
+
 #endif /* __LIBRPC_NDR_NDR_MESSAGING_H__ */
