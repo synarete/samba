@@ -200,6 +200,16 @@ void winbind_msg_domain_online(struct messaging_context *msg_ctx,
 				uint32_t msg_type,
 				struct server_id server_id,
 				DATA_BLOB *data);
+void winbind_msg_domain_offline_v1(struct messaging_context *msg_ctx,
+				   void *private_data,
+				   uint32_t msg_type,
+				   struct server_id server_id,
+				   DATA_BLOB *data);
+void winbind_msg_domain_online_v1(struct messaging_context *msg_ctx,
+				  void *private_data,
+				  uint32_t msg_type,
+				  struct server_id server_id,
+				  DATA_BLOB *data);
 
 void set_domain_offline(struct winbindd_domain *domain);
 void set_domain_online_request(struct winbindd_domain *domain);
@@ -347,6 +357,16 @@ void winbind_msg_online(struct messaging_context *msg_ctx,
 			uint32_t msg_type,
 			struct server_id server_id,
 			DATA_BLOB *data);
+void winbind_msg_offline_v1(struct messaging_context *msg_ctx,
+			    void *private_data,
+			    uint32_t msg_type,
+			    struct server_id server_id,
+			    DATA_BLOB *data);
+void winbind_msg_online_v1(struct messaging_context *msg_ctx,
+			   void *private_data,
+			   uint32_t msg_type,
+			   struct server_id server_id,
+			   DATA_BLOB *data);
 void winbind_msg_onlinestatus(struct messaging_context *msg_ctx,
 			      void *private_data,
 			      uint32_t msg_type,
