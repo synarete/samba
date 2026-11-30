@@ -199,4 +199,8 @@ NTSTATUS messaging_send_pvfs_notify(struct messaging_context *msg_ctx,
 				    uint32_t action,
 				    const char *path);
 
+NTSTATUS messaging_send_winbind_ip_dropped(struct messaging_context *msg_ctx,
+					   struct server_id dst,
+					   const char *ip_address);
+
 #endif /* __SOURCE3_MESSAGES_SEND_H__ */
