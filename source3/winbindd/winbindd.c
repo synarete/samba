@@ -39,6 +39,7 @@
 #include "lib/addrchange.h"
 #include "auth.h"
 #include "messages.h"
+#include "messages_send.h"
 #include "../lib/util/pidfile.h"
 #include "util_cluster.h"
 #include "source4/lib/messaging/irpc.h"
@@ -1200,6 +1201,9 @@ static void winbindd_register_handlers(struct messaging_context *msg_ctx,
 	messaging_register(msg_ctx, NULL,
 			   MSG_WINBIND_IP_DROPPED,
 			   winbind_msg_ip_dropped_parent);
+	messaging_register(msg_ctx, NULL,
+			   MSG_WINBIND_IP_DROPPED_V1,
+			   winbind_msg_ip_dropped_parent_v1);
 
 	/* Register handler for MSG_DEBUG. */
 	messaging_register(msg_ctx, NULL,
@@ -1335,18 +1339,16 @@ static void winbindd_addr_changed(struct tevent_req *req)
 	}
 	if (type == ADDRCHANGE_DEL) {
 		char addrstr[INET6_ADDRSTRLEN];
-		DATA_BLOB blob;
 
 		print_sockaddr(addrstr, sizeof(addrstr), &addr);
 
 		DEBUG(3, ("winbindd: kernel (AF_NETLINK) dropped ip %s\n",
 			  addrstr));
 
-		blob = data_blob_const(addrstr, strlen(addrstr)+1);
-
-		status = messaging_send(state->msg_ctx,
-					messaging_server_id(state->msg_ctx),
-					MSG_WINBIND_IP_DROPPED, &blob);
+		status = messaging_send_winbind_ip_dropped(
+			state->msg_ctx,
+			messaging_server_id(state->msg_ctx),
+			addrstr);
 		if (!NT_STATUS_IS_OK(status)) {
 			DEBUG(10, ("messaging_send failed: %s - ignoring\n",
 				   nt_errstr(status)));

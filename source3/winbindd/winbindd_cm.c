@@ -59,6 +59,7 @@
  */
 
 #include "includes.h"
+#include "librpc/ndr/ndr_messaging.h"
 #include "winbindd.h"
 #include "libsmb/namequery.h"
 #include "../libcli/auth/libcli_auth.h"
@@ -3724,30 +3725,16 @@ NTSTATUS cm_connect_netlogon_secure(struct winbindd_domain *domain,
 	return NT_STATUS_OK;
 }
 
-void winbind_msg_ip_dropped(struct messaging_context *msg_ctx,
-			    void *private_data,
-			    uint32_t msg_type,
-			    struct server_id server_id,
-			    DATA_BLOB *data)
+static void winbind_ip_dropped(const char *addr_in)
 {
 	struct winbindd_domain *domain;
 	char *freeit = NULL;
-	char *addr;
+	const char *addr = addr_in;
 
-	if ((data == NULL)
-	    || (data->data == NULL)
-	    || (data->length == 0)
-	    || (data->data[data->length-1] != '\0')) {
-		DEBUG(1, ("invalid msg_ip_dropped message: not a valid "
-			  "string\n"));
-		return;
-	}
-
-	addr = (char *)data->data;
 	DEBUG(10, ("IP %s dropped\n", addr));
 
 	if (!is_ipaddress(addr)) {
-		char *slash;
+		const char *slash;
 		/*
 		 * Some code sends us ip addresses with the /netmask
 		 * suffix
@@ -3782,6 +3769,46 @@ void winbind_msg_ip_dropped(struct messaging_context *msg_ctx,
 		}
 	}
 	TALLOC_FREE(freeit);
+}
+
+void winbind_msg_ip_dropped(struct messaging_context *msg_ctx,
+			    void *private_data,
+			    uint32_t msg_type,
+			    struct server_id server_id,
+			    DATA_BLOB *data)
+{
+	if ((data == NULL)
+	    || (data->data == NULL)
+	    || (data->length == 0)
+	    || (data->data[data->length-1] != '\0')) {
+		DEBUG(1, ("invalid msg_ip_dropped message: not a valid "
+			  "string\n"));
+		return;
+	}
+
+	winbind_ip_dropped((const char *)data->data);
+}
+
+void winbind_msg_ip_dropped_v1(struct messaging_context *msg_ctx,
+			       void *private_data,
+			       uint32_t msg_type,
+			       struct server_id server_id,
+			       DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_ip_dropped m = {};
+	enum ndr_err_code ndr_err;
+
+	ndr_err = messaging_winbind_ip_dropped_pull(frame, data, &m);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Invalid MSG_WINBIND_IP_DROPPED_V1: %s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	winbind_ip_dropped(m.info.info1.ip_address);
+out:
+	TALLOC_FREE(frame);
 }
 
 void winbind_msg_disconnect_dc(struct messaging_context *msg_ctx,

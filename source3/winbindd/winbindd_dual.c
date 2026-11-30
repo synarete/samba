@@ -1912,6 +1912,9 @@ static bool fork_domain_child(struct winbindd_child *child)
 			   MSG_WINBIND_IP_DROPPED,
 			   winbind_msg_ip_dropped);
 	messaging_register(global_messaging_context(), NULL,
+			   MSG_WINBIND_IP_DROPPED_V1,
+			   winbind_msg_ip_dropped_v1);
+	messaging_register(global_messaging_context(), NULL,
 			   MSG_WINBIND_DISCONNECT_DC,
 			   winbind_msg_disconnect_dc);
 
@@ -2033,6 +2036,24 @@ void winbind_msg_ip_dropped_parent(struct messaging_context *msg_ctx,
 
 	winbind_msg_ip_dropped(msg_ctx, private_data, msg_type,
 			       server_id, data);
+
+	forall_children(winbind_msg_relay_fn, &state);
+}
+
+void winbind_msg_ip_dropped_parent_v1(struct messaging_context *msg_ctx,
+				      void *private_data,
+				      uint32_t msg_type,
+				      struct server_id server_id,
+				      DATA_BLOB *data)
+{
+	struct winbind_msg_relay_state state = {
+		.msg_ctx = msg_ctx,
+		.msg_type = msg_type,
+		.data = data,
+	};
+
+	winbind_msg_ip_dropped_v1(msg_ctx, private_data, msg_type,
+				  server_id, data);
 
 	forall_children(winbind_msg_relay_fn, &state);
 }

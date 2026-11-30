@@ -1026,8 +1026,8 @@ static bool do_ip_dropped(struct tevent_context *ev_ctx,
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_WINBIND_IP_DROPPED, argv[1],
-			    strlen(argv[1]) + 1);
+	return NT_STATUS_IS_OK(
+		messaging_send_winbind_ip_dropped(msg_ctx, pid, argv[1]));
 }
 
 /* Display talloc pool usage */

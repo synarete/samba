@@ -68,6 +68,8 @@ root messaging_smb_notify_rec_change
 root messaging_smb_notify_trigger
 root messaging_smb_notify_get_db
 root messaging_smb_notify_db
+root messaging_winbind_ip_dropped_version_values
+root messaging_winbind_ip_dropped
 root messaging_rec
 root messaging_reclog
 root messaging_smb_notify_rec_changes
@@ -816,6 +818,7 @@ enum messaging_type base(uint32) {
 	0x0408	# MSG_WINBIND_VALIDATE_CACHE
 	0x0409	# MSG_WINBIND_DUMP_DOMAIN_LIST
 	0x040A	# MSG_WINBIND_IP_DROPPED
+	0x140A	# MSG_WINBIND_IP_DROPPED_V1
 	0x040B	# MSG_WINBIND_DOMAIN_ONLINE
 	0x040C	# MSG_WINBIND_DOMAIN_OFFLINE
 	0x040D	# MSG_WINBIND_RELOAD_TRUSTED_DOMAINS
@@ -842,6 +845,25 @@ enum messaging_type base(uint32) {
 	4006	# MSG_RPC_DUMP_STATUS
 	4007	# MSG_RPC_WORKER_INFO
 	0xF000	# MSG_TMP_BASE
+}
+
+struct messaging_winbind_ip_dropped align(4) {
+	[value(MESSAGING_WINBIND_IP_DROPPED_VERSION_1)] enum:messaging_winbind_ip_dropped_version_values	# version
+	[value(0)] scalar:uint32	# reserved
+	switch(version) union:messaging_winbind_ip_droppedU	# info
+}
+
+union messaging_winbind_ip_droppedU align(4) switch_type(enum:messaging_winbind_ip_dropped_version_values) {
+	case(MESSAGING_WINBIND_IP_DROPPED_VERSION_1): struct:messaging_winbind_ip_dropped_v1	# info1
+	default: EMPTY
+}
+
+struct messaging_winbind_ip_dropped_v1 align(4) {
+	[flag(LIBNDR_FLAG_STR_UTF8|LIBNDR_FLAG_STR_NULLTERM)] scalar:string	# ip_address
+}
+
+enum messaging_winbind_ip_dropped_version_values base(uint32) {
+	0x00000001	# MESSAGING_WINBIND_IP_DROPPED_VERSION_1
 }
 
 struct server_id align(8) {
@@ -1247,6 +1269,17 @@ sample messaging_smb_notify_db length(32) {
 #	            rec_index                : 0x0807060504030201 (578437695752307201)
 #	            db                       : DATA_BLOB length=4
 #	[0000] 02 04 06 08                                         ....
+
+sample messaging_winbind_ip_dropped length(27) {
+	[0000] 01 00 00 00 00 00 00 00  01 00 00 00 73 74 72 69
+	[0010] 6e 67 30 30 30 30 30 30  30 31 00
+}
+#	    messaging_winbind_ip_dropped: struct messaging_winbind_ip_dropped
+#	        version                  : MESSAGING_WINBIND_IP_DROPPED_VERSION_1 (1)
+#	        reserved                 : 0x00000000 (0)
+#	        info                     : union messaging_winbind_ip_droppedU(case 1)
+#	        info1: struct messaging_winbind_ip_dropped_v1
+#	            ip_address               : 'string00000001'
 
 sample messaging_rec length(84) {
 	[0000] 01 02 03 04 02 03 04 05  03 04 05 06 07 08 09 0a
