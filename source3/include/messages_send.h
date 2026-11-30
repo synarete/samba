@@ -203,4 +203,7 @@ NTSTATUS messaging_send_winbind_ip_dropped(struct messaging_context *msg_ctx,
 					   struct server_id dst,
 					   const char *ip_address);
 
+NTSTATUS messaging_send_winbind_disconnect_dc(struct messaging_context *msg_ctx,
+					      struct server_id dst);
+
 #endif /* __SOURCE3_MESSAGES_SEND_H__ */

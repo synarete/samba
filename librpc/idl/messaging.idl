@@ -188,6 +188,7 @@ interface messaging
 		MSG_WINBIND_DOMAIN_OFFLINE	= 0x040C,
 		MSG_WINBIND_RELOAD_TRUSTED_DOMAINS = 0x040D,
 		MSG_WINBIND_DISCONNECT_DC       = 0x040E,
+		MSG_WINBIND_DISCONNECT_DC_V1    = 0x140E,
 
 		/* event messages */
 		/* MSG_DUMP_EVENT_LIST		= 0x0500,  Obsoleted */
@@ -855,6 +856,25 @@ interface messaging
 		[value(0)] uint32                                   reserved;
 		[switch_is(version)] messaging_winbind_ip_droppedU info;
 	} messaging_winbind_ip_dropped;
+
+	/* MSG_WINBIND_DISCONNECT_DC */
+	typedef [public, v1_enum] enum {
+		MESSAGING_WINBIND_DISCONNECT_DC_VERSION_1 = 0x00000001
+	} messaging_winbind_disconnect_dc_version_values;
+
+	typedef struct {
+	} messaging_winbind_disconnect_dc_v1;
+
+	typedef [switch_type(messaging_winbind_disconnect_dc_version_values)] union {
+		[case(MESSAGING_WINBIND_DISCONNECT_DC_VERSION_1)] messaging_winbind_disconnect_dc_v1 info1;
+		[default] ;
+	} messaging_winbind_disconnect_dcU;
+
+	typedef [public] struct {
+		[value(MESSAGING_WINBIND_DISCONNECT_DC_VERSION_1)] messaging_winbind_disconnect_dc_version_values version;
+		[value(0)] uint32                                      reserved;
+		[switch_is(version)] messaging_winbind_disconnect_dcU info;
+	} messaging_winbind_disconnect_dc;
 
 	/* messaging struct sent across the sockets and stored in the tdb */
 

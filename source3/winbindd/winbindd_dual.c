@@ -1917,6 +1917,9 @@ static bool fork_domain_child(struct winbindd_child *child)
 	messaging_register(global_messaging_context(), NULL,
 			   MSG_WINBIND_DISCONNECT_DC,
 			   winbind_msg_disconnect_dc);
+	messaging_register(global_messaging_context(), NULL,
+			   MSG_WINBIND_DISCONNECT_DC_V1,
+			   winbind_msg_disconnect_dc_v1);
 
 	req = messaging_filtered_read_send(global_event_context(),
 					   global_event_context(),

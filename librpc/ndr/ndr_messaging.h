@@ -454,4 +454,14 @@ enum ndr_err_code messaging_winbind_ip_dropped_pull(
 	const DATA_BLOB *blob,
 	struct messaging_winbind_ip_dropped *msg);
 
+enum ndr_err_code messaging_winbind_disconnect_dc_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_disconnect_dc *msg,
+	DATA_BLOB *blob);
+
+enum ndr_err_code messaging_winbind_disconnect_dc_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_disconnect_dc *msg);
+
 #endif /* __LIBRPC_NDR_NDR_MESSAGING_H__ */

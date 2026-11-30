@@ -806,6 +806,10 @@ run_messaging_tests()
 	run_msg_test "smb2.notify.dir" "MSG_PVFS_NOTIFY" \
 		smbtorture_run "$SHARE" smb2.notify.dir
 
+	run_msg_test "smbcontrol disconnect-dc winbindd" \
+		"MSG_WINBIND_DISCONNECT_DC" \
+		smbcontrol_ok winbindd disconnect-dc
+
 	run_test check_no_error_logs \
 		"$STEP: check no messaging errors in logs (level $LEVEL)"
 }

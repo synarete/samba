@@ -70,6 +70,8 @@ root messaging_smb_notify_get_db
 root messaging_smb_notify_db
 root messaging_winbind_ip_dropped_version_values
 root messaging_winbind_ip_dropped
+root messaging_winbind_disconnect_dc_version_values
+root messaging_winbind_disconnect_dc
 root messaging_rec
 root messaging_reclog
 root messaging_smb_notify_rec_changes
@@ -823,6 +825,7 @@ enum messaging_type base(uint32) {
 	0x040C	# MSG_WINBIND_DOMAIN_OFFLINE
 	0x040D	# MSG_WINBIND_RELOAD_TRUSTED_DOMAINS
 	0x040E	# MSG_WINBIND_DISCONNECT_DC
+	0x140E	# MSG_WINBIND_DISCONNECT_DC_V1
 	0x0600	# MSG_SMBXSRV_SESSION_CLOSE
 	0x0601	# MSG_SMBXSRV_CONNECTION_PASS
 	0x0602	# MSG_SMBXSRV_CONNECTION_PASSED
@@ -845,6 +848,24 @@ enum messaging_type base(uint32) {
 	4006	# MSG_RPC_DUMP_STATUS
 	4007	# MSG_RPC_WORKER_INFO
 	0xF000	# MSG_TMP_BASE
+}
+
+struct messaging_winbind_disconnect_dc align(4) {
+	[value(MESSAGING_WINBIND_DISCONNECT_DC_VERSION_1)] enum:messaging_winbind_disconnect_dc_version_values	# version
+	[value(0)] scalar:uint32	# reserved
+	switch(version) union:messaging_winbind_disconnect_dcU	# info
+}
+
+union messaging_winbind_disconnect_dcU align(1) switch_type(enum:messaging_winbind_disconnect_dc_version_values) {
+	case(MESSAGING_WINBIND_DISCONNECT_DC_VERSION_1): struct:messaging_winbind_disconnect_dc_v1	# info1
+	default: EMPTY
+}
+
+struct messaging_winbind_disconnect_dc_v1 align(1) {
+}
+
+enum messaging_winbind_disconnect_dc_version_values base(uint32) {
+	0x00000001	# MESSAGING_WINBIND_DISCONNECT_DC_VERSION_1
 }
 
 struct messaging_winbind_ip_dropped align(4) {
@@ -1280,6 +1301,15 @@ sample messaging_winbind_ip_dropped length(27) {
 #	        info                     : union messaging_winbind_ip_droppedU(case 1)
 #	        info1: struct messaging_winbind_ip_dropped_v1
 #	            ip_address               : 'string00000001'
+
+sample messaging_winbind_disconnect_dc length(12) {
+	[0000] 01 00 00 00 00 00 00 00  01 00 00 00
+}
+#	    messaging_winbind_disconnect_dc: struct messaging_winbind_disconnect_dc
+#	        version                  : MESSAGING_WINBIND_DISCONNECT_DC_VERSION_1 (1)
+#	        reserved                 : 0x00000000 (0)
+#	        info                     : union messaging_winbind_disconnect_dcU(case 1)
+#	        info1: struct messaging_winbind_disconnect_dc_v1
 
 sample messaging_rec length(84) {
 	[0000] 01 02 03 04 02 03 04 05  03 04 05 06 07 08 09 0a

@@ -3811,11 +3811,7 @@ out:
 	TALLOC_FREE(frame);
 }
 
-void winbind_msg_disconnect_dc(struct messaging_context *msg_ctx,
-			       void *private_data,
-			       uint32_t msg_type,
-			       struct server_id server_id,
-			       DATA_BLOB *data)
+static void winbind_disconnect_dc(void)
 {
 	struct winbindd_domain *domain;
 
@@ -3825,4 +3821,35 @@ void winbind_msg_disconnect_dc(struct messaging_context *msg_ctx,
 		}
 		invalidate_cm_connection(domain);
 	}
+}
+
+void winbind_msg_disconnect_dc(struct messaging_context *msg_ctx,
+			       void *private_data,
+			       uint32_t msg_type,
+			       struct server_id server_id,
+			       DATA_BLOB *data)
+{
+	winbind_disconnect_dc();
+}
+
+void winbind_msg_disconnect_dc_v1(struct messaging_context *msg_ctx,
+				  void *private_data,
+				  uint32_t msg_type,
+				  struct server_id server_id,
+				  DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_disconnect_dc m = {};
+	enum ndr_err_code ndr_err;
+
+	ndr_err = messaging_winbind_disconnect_dc_pull(frame, data, &m);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Invalid MSG_WINBIND_DISCONNECT_DC_V1: %s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	winbind_disconnect_dc();
+out:
+	TALLOC_FREE(frame);
 }
