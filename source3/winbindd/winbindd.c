@@ -1215,6 +1215,10 @@ static void winbindd_register_handlers(struct messaging_context *msg_ctx,
 	messaging_register(msg_ctx, NULL,
 			   MSG_WINBIND_DISCONNECT_DC,
 			   winbind_disconnect_dc_parent);
+	messaging_register(msg_ctx,
+			   NULL,
+			   MSG_WINBIND_DISCONNECT_DC_V1,
+			   winbind_disconnect_dc_parent);
 
 	netsamlogon_cache_init(); /* Non-critical */
 
