@@ -1049,14 +1049,16 @@ static bool do_ip_dropped(struct tevent_context *ev_ctx,
 			  const struct server_id pid,
 			  const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 2) {
 		fprintf(stderr, "Usage: smbcontrol <dest> ip-dropped "
 			"<ip-address>\n");
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_WINBIND_IP_DROPPED, argv[1],
-			    strlen(argv[1]) + 1);
+	status = messaging_send_winbind_ip_dropped(msg_ctx, pid, argv[1]);
+	return NT_STATUS_IS_OK(status);
 }
 
 /* Display talloc pool usage */
