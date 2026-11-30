@@ -1584,12 +1584,15 @@ static bool do_msg_disconnect_dc(struct tevent_context *ev_ctx,
 				 const struct server_id pid,
 				 const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 1) {
 		fprintf(stderr, "Usage: smbcontrol <dest> disconnect-dc\n");
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_WINBIND_DISCONNECT_DC, NULL, 0);
+	status = messaging_send_winbind_disconnect_dc(msg_ctx, pid);
+	return NT_STATUS_IS_OK(status);
 }
 
 static void winbind_validate_cache_cb(struct messaging_context *msg,
