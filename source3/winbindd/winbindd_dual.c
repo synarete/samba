@@ -38,6 +38,7 @@
 #include "../libcli/security/security.h"
 #include "system/select.h"
 #include "messages.h"
+#include "messages_send.h"
 #include "../lib/util/tevent_unix.h"
 #include "lib/param/loadparm.h"
 #include "lib/util/sys_rw.h"
@@ -1076,7 +1077,9 @@ out:
 
 struct winbind_msg_on_offline_state {
 	struct messaging_context *msg_ctx;
-	uint32_t msg_type;
+	NTSTATUS (*send_fn)(struct messaging_context *msg_ctx,
+			    struct server_id dst,
+			    const char *domain);
 };
 
 static bool winbind_msg_on_offline_fn(struct winbindd_child *child,
@@ -1096,24 +1099,18 @@ static bool winbind_msg_on_offline_fn(struct winbindd_child *child,
 	DBG_DEBUG("sending message to pid %u for domain %s.\n",
 		  (unsigned int)child->pid, child->domain->name);
 
-	messaging_send_buf(state->msg_ctx,
-			   pid_to_procid(child->pid),
-			   state->msg_type,
-			   (const uint8_t *)child->domain->name,
-			   strlen(child->domain->name)+1);
+	state->send_fn(state->msg_ctx,
+		       pid_to_procid(child->pid),
+		       child->domain->name);
 
 	return true;
 }
 
-void winbind_msg_offline(struct messaging_context *msg_ctx,
-			 void *private_data,
-			 uint32_t msg_type,
-			 struct server_id server_id,
-			 DATA_BLOB *data)
+static void winbind_offline(struct messaging_context *msg_ctx)
 {
 	struct winbind_msg_on_offline_state state = {
 		.msg_ctx = msg_ctx,
-		.msg_type = MSG_WINBIND_OFFLINE,
+		.send_fn = messaging_send_winbind_offline,
 	};
 	struct winbindd_domain *domain;
 
@@ -1142,17 +1139,44 @@ void winbind_msg_offline(struct messaging_context *msg_ctx,
 	forall_domain_children(winbind_msg_on_offline_fn, &state);
 }
 
+void winbind_msg_offline(struct messaging_context *msg_ctx,
+			 void *private_data,
+			 uint32_t msg_type,
+			 struct server_id server_id,
+			 DATA_BLOB *data)
+{
+	winbind_offline(msg_ctx);
+}
+
+void winbind_msg_offline_v1(struct messaging_context *msg_ctx,
+			    void *private_data,
+			    uint32_t msg_type,
+			    struct server_id server_id,
+			    DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_offline m = {};
+	enum ndr_err_code ndr_err;
+
+	ndr_err = messaging_winbind_offline_pull(frame, data, &m);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Invalid MSG_WINBIND_OFFLINE_V1: %s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	winbind_offline(msg_ctx);
+out:
+	TALLOC_FREE(frame);
+}
+
 /* Set our domains as online and forward the online message to our children. */
 
-void winbind_msg_online(struct messaging_context *msg_ctx,
-			void *private_data,
-			uint32_t msg_type,
-			struct server_id server_id,
-			DATA_BLOB *data)
+static void winbind_online(struct messaging_context *msg_ctx)
 {
 	struct winbind_msg_on_offline_state state = {
 		.msg_ctx = msg_ctx,
-		.msg_type = MSG_WINBIND_ONLINE,
+		.send_fn = messaging_send_winbind_online,
 	};
 
 	DEBUG(10,("winbind_msg_online: got online message.\n"));
@@ -1170,6 +1194,37 @@ void winbind_msg_online(struct messaging_context *msg_ctx,
 
 	/* Tell all our child domains to go online online. */
 	forall_domain_children(winbind_msg_on_offline_fn, &state);
+}
+
+void winbind_msg_online(struct messaging_context *msg_ctx,
+			void *private_data,
+			uint32_t msg_type,
+			struct server_id server_id,
+			DATA_BLOB *data)
+{
+	winbind_online(msg_ctx);
+}
+
+void winbind_msg_online_v1(struct messaging_context *msg_ctx,
+			   void *private_data,
+			   uint32_t msg_type,
+			   struct server_id server_id,
+			   DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_online m = {};
+	enum ndr_err_code ndr_err;
+
+	ndr_err = messaging_winbind_online_pull(frame, data, &m);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Invalid MSG_WINBIND_ONLINE_V1: %s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	winbind_online(msg_ctx);
+out:
+	TALLOC_FREE(frame);
 }
 
 static const char *collect_onlinestatus(TALLOC_CTX *mem_ctx)
@@ -1506,19 +1561,10 @@ done:
 
 /* Deal with a request to go offline. */
 
-static void child_msg_offline(struct messaging_context *msg,
-			      void *private_data,
-			      uint32_t msg_type,
-			      struct server_id server_id,
-			      DATA_BLOB *data)
+static void child_offline(const char *domainname)
 {
 	struct winbindd_domain *domain;
 	struct winbindd_domain *primary_domain = NULL;
-	const char *domainname = (const char *)data->data;
-
-	if (data->data == NULL || data->length == 0) {
-		return;
-	}
 
 	DEBUG(5,("child_msg_offline received for domain %s.\n", domainname));
 
@@ -1547,21 +1593,51 @@ static void child_msg_offline(struct messaging_context *msg,
 	}
 }
 
-/* Deal with a request to go online. */
-
-static void child_msg_online(struct messaging_context *msg,
-			     void *private_data,
-			     uint32_t msg_type,
-			     struct server_id server_id,
-			     DATA_BLOB *data)
+static void child_msg_offline(struct messaging_context *msg,
+			      void *private_data,
+			      uint32_t msg_type,
+			      struct server_id server_id,
+			      DATA_BLOB *data)
 {
-	struct winbindd_domain *domain;
-	struct winbindd_domain *primary_domain = NULL;
-	const char *domainname = (const char *)data->data;
-
 	if (data->data == NULL || data->length == 0) {
 		return;
 	}
+
+	child_offline((const char *)data->data);
+}
+
+static void child_msg_offline_v1(struct messaging_context *msg,
+				 void *private_data,
+				 uint32_t msg_type,
+				 struct server_id server_id,
+				 DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_offline m = {};
+	enum ndr_err_code ndr_err;
+
+	ndr_err = messaging_winbind_offline_pull(frame, data, &m);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Invalid MSG_WINBIND_OFFLINE_V1: %s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	if (m.info.info1.domain[0] == '\0') {
+		goto out;
+	}
+
+	child_offline(m.info.info1.domain);
+out:
+	TALLOC_FREE(frame);
+}
+
+/* Deal with a request to go online. */
+
+static void child_online(const char *domainname)
+{
+	struct winbindd_domain *domain;
+	struct winbindd_domain *primary_domain = NULL;
 
 	DEBUG(5,("child_msg_online received for domain %s.\n", domainname));
 
@@ -1598,6 +1674,45 @@ static void child_msg_online(struct messaging_context *msg,
 			}
 		}
 	}
+}
+
+static void child_msg_online(struct messaging_context *msg,
+			     void *private_data,
+			     uint32_t msg_type,
+			     struct server_id server_id,
+			     DATA_BLOB *data)
+{
+	if (data->data == NULL || data->length == 0) {
+		return;
+	}
+
+	child_online((const char *)data->data);
+}
+
+static void child_msg_online_v1(struct messaging_context *msg,
+				void *private_data,
+				uint32_t msg_type,
+				struct server_id server_id,
+				DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_online m = {};
+	enum ndr_err_code ndr_err;
+
+	ndr_err = messaging_winbind_online_pull(frame, data, &m);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Invalid MSG_WINBIND_ONLINE_V1: %s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	if (m.info.info1.domain[0] == '\0') {
+		goto out;
+	}
+
+	child_online(m.info.info1.domain);
+out:
+	TALLOC_FREE(frame);
 }
 
 struct winbindd_reinit_after_fork_state {
@@ -1683,7 +1798,11 @@ NTSTATUS winbindd_reinit_after_fork(const struct winbindd_child *myself,
 	messaging_deregister(global_messaging_context(),
 			     MSG_WINBIND_OFFLINE, NULL);
 	messaging_deregister(global_messaging_context(),
+			     MSG_WINBIND_OFFLINE_V1, NULL);
+	messaging_deregister(global_messaging_context(),
 			     MSG_WINBIND_ONLINE, NULL);
+	messaging_deregister(global_messaging_context(),
+			     MSG_WINBIND_ONLINE_V1, NULL);
 	messaging_deregister(global_messaging_context(),
 			     MSG_WINBIND_ONLINESTATUS, NULL);
 	messaging_deregister(global_messaging_context(),
@@ -1696,7 +1815,11 @@ NTSTATUS winbindd_reinit_after_fork(const struct winbindd_child *myself,
 	messaging_deregister(global_messaging_context(),
 			     MSG_WINBIND_DOMAIN_OFFLINE, NULL);
 	messaging_deregister(global_messaging_context(),
+			     MSG_WINBIND_DOMAIN_OFFLINE_V1, NULL);
+	messaging_deregister(global_messaging_context(),
 			     MSG_WINBIND_DOMAIN_ONLINE, NULL);
+	messaging_deregister(global_messaging_context(),
+			     MSG_WINBIND_DOMAIN_ONLINE_V1, NULL);
 
 	/* We have destroyed all events in the winbindd_event_context
 	 * in reinit_after_fork(), so clean out all possible pending
@@ -1903,7 +2026,11 @@ static bool fork_domain_child(struct winbindd_child *child)
 	messaging_register(global_messaging_context(), NULL,
 			   MSG_WINBIND_OFFLINE, child_msg_offline);
 	messaging_register(global_messaging_context(), NULL,
+			   MSG_WINBIND_OFFLINE_V1, child_msg_offline_v1);
+	messaging_register(global_messaging_context(), NULL,
 			   MSG_WINBIND_ONLINE, child_msg_online);
+	messaging_register(global_messaging_context(), NULL,
+			   MSG_WINBIND_ONLINE_V1, child_msg_online_v1);
 	messaging_register(global_messaging_context(), NULL,
 			   MSG_DEBUG, debug_message);
 	messaging_register(global_messaging_context(), NULL,

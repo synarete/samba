@@ -1396,7 +1396,8 @@ static bool do_winbind_online(struct tevent_context *ev_ctx,
 	tdb_delete_bystring(tdb, "WINBINDD_OFFLINE");
 	tdb_close(tdb);
 
-	return send_message(msg_ctx, pid, MSG_WINBIND_ONLINE, NULL, 0);
+	return NT_STATUS_IS_OK(
+		messaging_send_winbind_online(msg_ctx, pid, NULL));
 }
 
 static bool do_winbind_offline(struct tevent_context *ev_ctx,
@@ -1451,8 +1452,8 @@ static bool do_winbind_offline(struct tevent_context *ev_ctx,
 
 		tdb_store_bystring(tdb, "WINBINDD_OFFLINE", d, TDB_INSERT);
 
-		ret = send_message(msg_ctx, pid, MSG_WINBIND_OFFLINE,
-				   NULL, 0);
+		ret = NT_STATUS_IS_OK(
+			messaging_send_winbind_offline(msg_ctx, pid, NULL));
 
 		/* Check that the entry "WINBINDD_OFFLINE" still exists. */
 		d = tdb_fetch_bystring( tdb, "WINBINDD_OFFLINE" );

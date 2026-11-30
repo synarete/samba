@@ -72,6 +72,11 @@ root messaging_winbind_ip_dropped_version_values
 root messaging_winbind_ip_dropped
 root messaging_winbind_disconnect_dc_version_values
 root messaging_winbind_disconnect_dc
+root messaging_winbind_state_version_values
+root messaging_winbind_online
+root messaging_winbind_offline
+root messaging_winbind_domain_online
+root messaging_winbind_domain_offline
 root messaging_rec
 root messaging_reclog
 root messaging_smb_notify_rec_changes
@@ -815,14 +820,18 @@ enum messaging_type base(uint32) {
 	0x0322	# MSG_SMB_IP_DROPPED
 	0x1322	# MSG_SMB_IP_DROPPED_V1
 	0x0403	# MSG_WINBIND_ONLINE
+	0x1403	# MSG_WINBIND_ONLINE_V1
 	0x0404	# MSG_WINBIND_OFFLINE
+	0x1404	# MSG_WINBIND_OFFLINE_V1
 	0x0405	# MSG_WINBIND_ONLINESTATUS
 	0x0408	# MSG_WINBIND_VALIDATE_CACHE
 	0x0409	# MSG_WINBIND_DUMP_DOMAIN_LIST
 	0x040A	# MSG_WINBIND_IP_DROPPED
 	0x140A	# MSG_WINBIND_IP_DROPPED_V1
 	0x040B	# MSG_WINBIND_DOMAIN_ONLINE
+	0x140B	# MSG_WINBIND_DOMAIN_ONLINE_V1
 	0x040C	# MSG_WINBIND_DOMAIN_OFFLINE
+	0x140C	# MSG_WINBIND_DOMAIN_OFFLINE_V1
 	0x040D	# MSG_WINBIND_RELOAD_TRUSTED_DOMAINS
 	0x040E	# MSG_WINBIND_DISCONNECT_DC
 	0x140E	# MSG_WINBIND_DISCONNECT_DC_V1
@@ -868,6 +877,36 @@ enum messaging_winbind_disconnect_dc_version_values base(uint32) {
 	0x00000001	# MESSAGING_WINBIND_DISCONNECT_DC_VERSION_1
 }
 
+struct messaging_winbind_domain_offline align(4) {
+	[value(MESSAGING_WINBIND_STATE_VERSION_1)] enum:messaging_winbind_state_version_values	# version
+	[value(0)] scalar:uint32	# reserved
+	switch(version) union:messaging_winbind_domain_offlineU	# info
+}
+
+union messaging_winbind_domain_offlineU align(4) switch_type(enum:messaging_winbind_state_version_values) {
+	case(MESSAGING_WINBIND_STATE_VERSION_1): struct:messaging_winbind_domain_offline_v1	# info1
+	default: EMPTY
+}
+
+struct messaging_winbind_domain_offline_v1 align(4) {
+	[flag(LIBNDR_FLAG_STR_UTF8|LIBNDR_FLAG_STR_NULLTERM)] scalar:string	# domain
+}
+
+struct messaging_winbind_domain_online align(4) {
+	[value(MESSAGING_WINBIND_STATE_VERSION_1)] enum:messaging_winbind_state_version_values	# version
+	[value(0)] scalar:uint32	# reserved
+	switch(version) union:messaging_winbind_domain_onlineU	# info
+}
+
+union messaging_winbind_domain_onlineU align(4) switch_type(enum:messaging_winbind_state_version_values) {
+	case(MESSAGING_WINBIND_STATE_VERSION_1): struct:messaging_winbind_domain_online_v1	# info1
+	default: EMPTY
+}
+
+struct messaging_winbind_domain_online_v1 align(4) {
+	[flag(LIBNDR_FLAG_STR_UTF8|LIBNDR_FLAG_STR_NULLTERM)] scalar:string	# domain
+}
+
 struct messaging_winbind_ip_dropped align(4) {
 	[value(MESSAGING_WINBIND_IP_DROPPED_VERSION_1)] enum:messaging_winbind_ip_dropped_version_values	# version
 	[value(0)] scalar:uint32	# reserved
@@ -885,6 +924,40 @@ struct messaging_winbind_ip_dropped_v1 align(4) {
 
 enum messaging_winbind_ip_dropped_version_values base(uint32) {
 	0x00000001	# MESSAGING_WINBIND_IP_DROPPED_VERSION_1
+}
+
+struct messaging_winbind_offline align(4) {
+	[value(MESSAGING_WINBIND_STATE_VERSION_1)] enum:messaging_winbind_state_version_values	# version
+	[value(0)] scalar:uint32	# reserved
+	switch(version) union:messaging_winbind_offlineU	# info
+}
+
+union messaging_winbind_offlineU align(4) switch_type(enum:messaging_winbind_state_version_values) {
+	case(MESSAGING_WINBIND_STATE_VERSION_1): struct:messaging_winbind_offline_v1	# info1
+	default: EMPTY
+}
+
+struct messaging_winbind_offline_v1 align(4) {
+	[flag(LIBNDR_FLAG_STR_UTF8|LIBNDR_FLAG_STR_NULLTERM)] scalar:string	# domain
+}
+
+struct messaging_winbind_online align(4) {
+	[value(MESSAGING_WINBIND_STATE_VERSION_1)] enum:messaging_winbind_state_version_values	# version
+	[value(0)] scalar:uint32	# reserved
+	switch(version) union:messaging_winbind_onlineU	# info
+}
+
+union messaging_winbind_onlineU align(4) switch_type(enum:messaging_winbind_state_version_values) {
+	case(MESSAGING_WINBIND_STATE_VERSION_1): struct:messaging_winbind_online_v1	# info1
+	default: EMPTY
+}
+
+struct messaging_winbind_online_v1 align(4) {
+	[flag(LIBNDR_FLAG_STR_UTF8|LIBNDR_FLAG_STR_NULLTERM)] scalar:string	# domain
+}
+
+enum messaging_winbind_state_version_values base(uint32) {
+	0x00000001	# MESSAGING_WINBIND_STATE_VERSION_1
 }
 
 struct server_id align(8) {
@@ -1310,6 +1383,50 @@ sample messaging_winbind_disconnect_dc length(12) {
 #	        reserved                 : 0x00000000 (0)
 #	        info                     : union messaging_winbind_disconnect_dcU(case 1)
 #	        info1: struct messaging_winbind_disconnect_dc_v1
+
+sample messaging_winbind_online length(27) {
+	[0000] 01 00 00 00 00 00 00 00  01 00 00 00 73 74 72 69
+	[0010] 6e 67 30 30 30 30 30 30  30 31 00
+}
+#	    messaging_winbind_online: struct messaging_winbind_online
+#	        version                  : MESSAGING_WINBIND_STATE_VERSION_1 (1)
+#	        reserved                 : 0x00000000 (0)
+#	        info                     : union messaging_winbind_onlineU(case 1)
+#	        info1: struct messaging_winbind_online_v1
+#	            domain                   : 'string00000001'
+
+sample messaging_winbind_offline length(27) {
+	[0000] 01 00 00 00 00 00 00 00  01 00 00 00 73 74 72 69
+	[0010] 6e 67 30 30 30 30 30 30  30 31 00
+}
+#	    messaging_winbind_offline: struct messaging_winbind_offline
+#	        version                  : MESSAGING_WINBIND_STATE_VERSION_1 (1)
+#	        reserved                 : 0x00000000 (0)
+#	        info                     : union messaging_winbind_offlineU(case 1)
+#	        info1: struct messaging_winbind_offline_v1
+#	            domain                   : 'string00000001'
+
+sample messaging_winbind_domain_online length(27) {
+	[0000] 01 00 00 00 00 00 00 00  01 00 00 00 73 74 72 69
+	[0010] 6e 67 30 30 30 30 30 30  30 31 00
+}
+#	    messaging_winbind_domain_online: struct messaging_winbind_domain_online
+#	        version                  : MESSAGING_WINBIND_STATE_VERSION_1 (1)
+#	        reserved                 : 0x00000000 (0)
+#	        info                     : union messaging_winbind_domain_onlineU(case 1)
+#	        info1: struct messaging_winbind_domain_online_v1
+#	            domain                   : 'string00000001'
+
+sample messaging_winbind_domain_offline length(27) {
+	[0000] 01 00 00 00 00 00 00 00  01 00 00 00 73 74 72 69
+	[0010] 6e 67 30 30 30 30 30 30  30 31 00
+}
+#	    messaging_winbind_domain_offline: struct messaging_winbind_domain_offline
+#	        version                  : MESSAGING_WINBIND_STATE_VERSION_1 (1)
+#	        reserved                 : 0x00000000 (0)
+#	        info                     : union messaging_winbind_domain_offlineU(case 1)
+#	        info1: struct messaging_winbind_domain_offline_v1
+#	            domain                   : 'string00000001'
 
 sample messaging_rec length(84) {
 	[0000] 01 02 03 04 02 03 04 05  03 04 05 06 07 08 09 0a

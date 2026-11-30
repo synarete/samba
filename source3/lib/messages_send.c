@@ -1946,3 +1946,219 @@ NTSTATUS messaging_send_winbind_disconnect_dc(struct messaging_context *msg_ctx,
 	}
 	return messaging_send_winbind_disconnect_dc_legacy(msg_ctx, dst);
 }
+
+/* MSG_WINBIND_ONLINE */
+
+static NTSTATUS messaging_send_winbind_online_v1(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *domain)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_online msg = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code ndr_err;
+	NTSTATUS status;
+
+	ndr_err = messaging_winbind_online_push(frame, &msg, domain, &blob);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		status = ndr_map_error2ntstatus(ndr_err);
+		goto out;
+	}
+
+	status = messaging_send_one_or_all(msg_ctx,
+					   dst,
+					   MSG_WINBIND_ONLINE_V1,
+					   blob.data,
+					   blob.length);
+out:
+	TALLOC_FREE(frame);
+	return status;
+}
+
+static NTSTATUS messaging_send_winbind_online_legacy(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *domain)
+{
+	if (domain == NULL) {
+		return messaging_send_one_or_all(
+			msg_ctx, dst, MSG_WINBIND_ONLINE, NULL, 0);
+	}
+	return messaging_send_one_or_all(msg_ctx,
+					 dst,
+					 MSG_WINBIND_ONLINE,
+					 (const uint8_t *)domain,
+					 strlen(domain) + 1);
+}
+
+NTSTATUS messaging_send_winbind_online(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *domain)
+{
+	if (messaging_use_ndr_v1()) {
+		return messaging_send_winbind_online_v1(msg_ctx, dst, domain);
+	}
+	return messaging_send_winbind_online_legacy(msg_ctx, dst, domain);
+}
+
+/* MSG_WINBIND_OFFLINE */
+
+static NTSTATUS messaging_send_winbind_offline_v1(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *domain)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_offline msg = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code ndr_err;
+	NTSTATUS status;
+
+	ndr_err = messaging_winbind_offline_push(frame, &msg, domain, &blob);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		status = ndr_map_error2ntstatus(ndr_err);
+		goto out;
+	}
+
+	status = messaging_send_one_or_all(msg_ctx,
+					   dst,
+					   MSG_WINBIND_OFFLINE_V1,
+					   blob.data,
+					   blob.length);
+out:
+	TALLOC_FREE(frame);
+	return status;
+}
+
+static NTSTATUS messaging_send_winbind_offline_legacy(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *domain)
+{
+	if (domain == NULL) {
+		return messaging_send_one_or_all(
+			msg_ctx, dst, MSG_WINBIND_OFFLINE, NULL, 0);
+	}
+	return messaging_send_one_or_all(msg_ctx,
+					 dst,
+					 MSG_WINBIND_OFFLINE,
+					 (const uint8_t *)domain,
+					 strlen(domain) + 1);
+}
+
+NTSTATUS messaging_send_winbind_offline(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *domain)
+{
+	if (messaging_use_ndr_v1()) {
+		return messaging_send_winbind_offline_v1(msg_ctx, dst, domain);
+	}
+	return messaging_send_winbind_offline_legacy(msg_ctx, dst, domain);
+}
+
+/* MSG_WINBIND_DOMAIN_ONLINE */
+
+static NTSTATUS messaging_send_winbind_domain_online_v1(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *domain)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_domain_online msg = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code ndr_err;
+	NTSTATUS status;
+
+	ndr_err = messaging_winbind_domain_online_push(frame, &msg, domain, &blob);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		status = ndr_map_error2ntstatus(ndr_err);
+		goto out;
+	}
+
+	status = messaging_send_one_or_all(msg_ctx,
+					   dst,
+					   MSG_WINBIND_DOMAIN_ONLINE_V1,
+					   blob.data,
+					   blob.length);
+out:
+	TALLOC_FREE(frame);
+	return status;
+}
+
+static NTSTATUS messaging_send_winbind_domain_online_legacy(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *domain)
+{
+	return messaging_send_one_or_all(msg_ctx,
+					 dst,
+					 MSG_WINBIND_DOMAIN_ONLINE,
+					 (const uint8_t *)domain,
+					 strlen(domain) + 1);
+}
+
+NTSTATUS messaging_send_winbind_domain_online(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *domain)
+{
+	if (messaging_use_ndr_v1()) {
+		return messaging_send_winbind_domain_online_v1(msg_ctx, dst, domain);
+	}
+	return messaging_send_winbind_domain_online_legacy(msg_ctx, dst, domain);
+}
+
+/* MSG_WINBIND_DOMAIN_OFFLINE */
+
+static NTSTATUS messaging_send_winbind_domain_offline_v1(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *domain)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_domain_offline msg = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code ndr_err;
+	NTSTATUS status;
+
+	ndr_err = messaging_winbind_domain_offline_push(frame, &msg, domain, &blob);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		status = ndr_map_error2ntstatus(ndr_err);
+		goto out;
+	}
+
+	status = messaging_send_one_or_all(msg_ctx,
+					   dst,
+					   MSG_WINBIND_DOMAIN_OFFLINE_V1,
+					   blob.data,
+					   blob.length);
+out:
+	TALLOC_FREE(frame);
+	return status;
+}
+
+static NTSTATUS messaging_send_winbind_domain_offline_legacy(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *domain)
+{
+	return messaging_send_one_or_all(msg_ctx,
+					 dst,
+					 MSG_WINBIND_DOMAIN_OFFLINE,
+					 (const uint8_t *)domain,
+					 strlen(domain) + 1);
+}
+
+NTSTATUS messaging_send_winbind_domain_offline(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *domain)
+{
+	if (messaging_use_ndr_v1()) {
+		return messaging_send_winbind_domain_offline_v1(msg_ctx, dst, domain);
+	}
+	return messaging_send_winbind_domain_offline_legacy(msg_ctx, dst, domain);
+}

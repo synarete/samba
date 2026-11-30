@@ -810,6 +810,18 @@ run_messaging_tests()
 		"MSG_WINBIND_DISCONNECT_DC" \
 		smbcontrol_ok winbindd disconnect-dc
 
+	# The winbindd parent forwards online/offline to its children, which
+	# in turn tell the parent about the domain state
+	# (MSG_WINBIND_DOMAIN_ONLINE/OFFLINE) and the idmap child about the
+	# primary domain. Going offline is always followed by going online.
+	run_msg_test "smbcontrol winbindd offline" \
+		"MSG_WINBIND_OFFLINE" \
+		smbcontrol_ok winbindd offline
+
+	run_msg_test "smbcontrol winbindd online" \
+		"MSG_WINBIND_ONLINE" \
+		smbcontrol_ok winbindd online
+
 	run_test check_no_error_logs \
 		"$STEP: check no messaging errors in logs (level $LEVEL)"
 }

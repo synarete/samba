@@ -489,6 +489,8 @@ static bool messaging_payload_check(uint32_t msg_type,
 	case MSG_DEBUG:
 	case MSG_DEBUGLEVEL:
 	case MSG_WINBIND_IP_DROPPED:
+	case MSG_WINBIND_DOMAIN_ONLINE:
+	case MSG_WINBIND_DOMAIN_OFFLINE:
 	case MSG_PRINTER_DRVUPGRADE:
 		*expected = "a nul-terminated string";
 		return messaging_iov_is_string(iov, iovlen, len);

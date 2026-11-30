@@ -5747,6 +5747,482 @@ static void test_ndr_messaging_winbind_disconnect_dc_bad_version(void **state)
 	talloc_free(mem_ctx);
 }
 
+/* MSG_WINBIND_ONLINE */
+/*
+ * Wire encoding of messaging_winbind_online with domain = "SAMBA":
+ *
+ *   01 00 00 00  - version (MESSAGING_WINBIND_STATE_VERSION_1 = 1, uint32 LE)
+ *   00 00 00 00  - reserved (uint32 LE)
+ *   01 00 00 00  - union discriminant (version repeated inside union)
+ *   53 41 4d 42  - "SAMB" (UTF-8)
+ *   41 00        - "A\0"
+ */
+static const uint8_t winbind_online_blob[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x53, 0x41, 0x4d, 0x42, /* "SAMB" */
+	0x41, 0x00,		/* "A\0" */
+};
+
+/*
+ * Wire encoding of messaging_winbind_online with an empty domain (all domains):
+ * the same header followed by a single nul byte.
+ */
+static const uint8_t winbind_online_blob_empty[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x00,			/* "\0" */
+};
+
+static void test_ndr_messaging_winbind_online_pull(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_online msg = {};
+	const DATA_BLOB blob = {
+		.data = discard_const_p(uint8_t, winbind_online_blob),
+		.length = sizeof(winbind_online_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_online_pull(mem_ctx, &blob, &msg);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_STATE_VERSION_1, msg.version);
+	assert_int_equal(0, msg.reserved);
+	assert_string_equal("SAMBA", msg.info.info1.domain);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_online_push(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_online msg = {};
+	DATA_BLOB blob = data_blob_null;
+	const DATA_BLOB expected = {
+		.data = discard_const_p(uint8_t, winbind_online_blob),
+		.length = sizeof(winbind_online_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_online_push(mem_ctx, &msg, "SAMBA", &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(expected.length, blob.length);
+	assert_memory_equal(expected.data, blob.data, expected.length);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_online_roundtrip(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_online orig = {};
+	struct messaging_winbind_online decoded = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code err;
+
+	/* No domain is encoded as an empty string. */
+	err = messaging_winbind_online_push(mem_ctx, &orig, NULL, &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	/* The encoded blob must match the reference vector. */
+	assert_int_equal(sizeof(winbind_online_blob_empty), blob.length);
+	assert_memory_equal(winbind_online_blob_empty,
+			    blob.data,
+			    sizeof(winbind_online_blob_empty));
+
+	err = messaging_winbind_online_pull(mem_ctx, &blob, &decoded);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_STATE_VERSION_1, decoded.version);
+	assert_string_equal("", decoded.info.info1.domain);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_online_bad_version(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_online msg = {};
+	uint8_t bad_blob[] = {
+		0x02, 0x00, 0x00, 0x00, /* version = 2 (unknown) */
+		0x00, 0x00, 0x00, 0x00, /* reserved */
+		0x02, 0x00, 0x00, 0x00, /* union discriminant */
+		0x53, 0x41, 0x4d, 0x42, /* "SAMB" */
+		0x41, 0x00,		/* "A\0" */
+	};
+	const DATA_BLOB blob = {
+		.data = bad_blob,
+		.length = sizeof(bad_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_online_pull(mem_ctx, &blob, &msg);
+	assert_int_not_equal(NDR_ERR_SUCCESS, err);
+
+	talloc_free(mem_ctx);
+}
+
+/* MSG_WINBIND_OFFLINE */
+/*
+ * Wire encoding of messaging_winbind_offline with domain = "SAMBA":
+ *
+ *   01 00 00 00  - version (MESSAGING_WINBIND_STATE_VERSION_1 = 1, uint32 LE)
+ *   00 00 00 00  - reserved (uint32 LE)
+ *   01 00 00 00  - union discriminant (version repeated inside union)
+ *   53 41 4d 42  - "SAMB" (UTF-8)
+ *   41 00        - "A\0"
+ */
+static const uint8_t winbind_offline_blob[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x53, 0x41, 0x4d, 0x42, /* "SAMB" */
+	0x41, 0x00,		/* "A\0" */
+};
+
+/*
+ * Wire encoding of messaging_winbind_offline with an empty domain (all domains):
+ * the same header followed by a single nul byte.
+ */
+static const uint8_t winbind_offline_blob_empty[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x00,			/* "\0" */
+};
+
+static void test_ndr_messaging_winbind_offline_pull(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_offline msg = {};
+	const DATA_BLOB blob = {
+		.data = discard_const_p(uint8_t, winbind_offline_blob),
+		.length = sizeof(winbind_offline_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_offline_pull(mem_ctx, &blob, &msg);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_STATE_VERSION_1, msg.version);
+	assert_int_equal(0, msg.reserved);
+	assert_string_equal("SAMBA", msg.info.info1.domain);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_offline_push(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_offline msg = {};
+	DATA_BLOB blob = data_blob_null;
+	const DATA_BLOB expected = {
+		.data = discard_const_p(uint8_t, winbind_offline_blob),
+		.length = sizeof(winbind_offline_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_offline_push(mem_ctx, &msg, "SAMBA", &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(expected.length, blob.length);
+	assert_memory_equal(expected.data, blob.data, expected.length);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_offline_roundtrip(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_offline orig = {};
+	struct messaging_winbind_offline decoded = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code err;
+
+	/* No domain is encoded as an empty string. */
+	err = messaging_winbind_offline_push(mem_ctx, &orig, NULL, &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	/* The encoded blob must match the reference vector. */
+	assert_int_equal(sizeof(winbind_offline_blob_empty), blob.length);
+	assert_memory_equal(winbind_offline_blob_empty,
+			    blob.data,
+			    sizeof(winbind_offline_blob_empty));
+
+	err = messaging_winbind_offline_pull(mem_ctx, &blob, &decoded);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_STATE_VERSION_1, decoded.version);
+	assert_string_equal("", decoded.info.info1.domain);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_offline_bad_version(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_offline msg = {};
+	uint8_t bad_blob[] = {
+		0x02, 0x00, 0x00, 0x00, /* version = 2 (unknown) */
+		0x00, 0x00, 0x00, 0x00, /* reserved */
+		0x02, 0x00, 0x00, 0x00, /* union discriminant */
+		0x53, 0x41, 0x4d, 0x42, /* "SAMB" */
+		0x41, 0x00,		/* "A\0" */
+	};
+	const DATA_BLOB blob = {
+		.data = bad_blob,
+		.length = sizeof(bad_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_offline_pull(mem_ctx, &blob, &msg);
+	assert_int_not_equal(NDR_ERR_SUCCESS, err);
+
+	talloc_free(mem_ctx);
+}
+
+/* MSG_WINBIND_DOMAIN_ONLINE */
+/*
+ * Wire encoding of messaging_winbind_domain_online with domain = "SAMBA":
+ *
+ *   01 00 00 00  - version (MESSAGING_WINBIND_STATE_VERSION_1 = 1, uint32 LE)
+ *   00 00 00 00  - reserved (uint32 LE)
+ *   01 00 00 00  - union discriminant (version repeated inside union)
+ *   53 41 4d 42  - "SAMB" (UTF-8)
+ *   41 00        - "A\0"
+ */
+static const uint8_t winbind_domain_online_blob[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x53, 0x41, 0x4d, 0x42, /* "SAMB" */
+	0x41, 0x00,		/* "A\0" */
+};
+
+/*
+ * Wire encoding of messaging_winbind_domain_online with an empty domain (all domains):
+ * the same header followed by a single nul byte.
+ */
+static const uint8_t winbind_domain_online_blob_empty[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x00,			/* "\0" */
+};
+
+static void test_ndr_messaging_winbind_domain_online_pull(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_domain_online msg = {};
+	const DATA_BLOB blob = {
+		.data = discard_const_p(uint8_t, winbind_domain_online_blob),
+		.length = sizeof(winbind_domain_online_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_domain_online_pull(mem_ctx, &blob, &msg);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_STATE_VERSION_1, msg.version);
+	assert_int_equal(0, msg.reserved);
+	assert_string_equal("SAMBA", msg.info.info1.domain);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_domain_online_push(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_domain_online msg = {};
+	DATA_BLOB blob = data_blob_null;
+	const DATA_BLOB expected = {
+		.data = discard_const_p(uint8_t, winbind_domain_online_blob),
+		.length = sizeof(winbind_domain_online_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_domain_online_push(mem_ctx, &msg, "SAMBA", &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(expected.length, blob.length);
+	assert_memory_equal(expected.data, blob.data, expected.length);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_domain_online_roundtrip(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_domain_online orig = {};
+	struct messaging_winbind_domain_online decoded = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code err;
+
+	/* No domain is encoded as an empty string. */
+	err = messaging_winbind_domain_online_push(mem_ctx, &orig, NULL, &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	/* The encoded blob must match the reference vector. */
+	assert_int_equal(sizeof(winbind_domain_online_blob_empty), blob.length);
+	assert_memory_equal(winbind_domain_online_blob_empty,
+			    blob.data,
+			    sizeof(winbind_domain_online_blob_empty));
+
+	err = messaging_winbind_domain_online_pull(mem_ctx, &blob, &decoded);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_STATE_VERSION_1, decoded.version);
+	assert_string_equal("", decoded.info.info1.domain);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_domain_online_bad_version(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_domain_online msg = {};
+	uint8_t bad_blob[] = {
+		0x02, 0x00, 0x00, 0x00, /* version = 2 (unknown) */
+		0x00, 0x00, 0x00, 0x00, /* reserved */
+		0x02, 0x00, 0x00, 0x00, /* union discriminant */
+		0x53, 0x41, 0x4d, 0x42, /* "SAMB" */
+		0x41, 0x00,		/* "A\0" */
+	};
+	const DATA_BLOB blob = {
+		.data = bad_blob,
+		.length = sizeof(bad_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_domain_online_pull(mem_ctx, &blob, &msg);
+	assert_int_not_equal(NDR_ERR_SUCCESS, err);
+
+	talloc_free(mem_ctx);
+}
+
+/* MSG_WINBIND_DOMAIN_OFFLINE */
+/*
+ * Wire encoding of messaging_winbind_domain_offline with domain = "SAMBA":
+ *
+ *   01 00 00 00  - version (MESSAGING_WINBIND_STATE_VERSION_1 = 1, uint32 LE)
+ *   00 00 00 00  - reserved (uint32 LE)
+ *   01 00 00 00  - union discriminant (version repeated inside union)
+ *   53 41 4d 42  - "SAMB" (UTF-8)
+ *   41 00        - "A\0"
+ */
+static const uint8_t winbind_domain_offline_blob[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x53, 0x41, 0x4d, 0x42, /* "SAMB" */
+	0x41, 0x00,		/* "A\0" */
+};
+
+/*
+ * Wire encoding of messaging_winbind_domain_offline with an empty domain (all domains):
+ * the same header followed by a single nul byte.
+ */
+static const uint8_t winbind_domain_offline_blob_empty[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x00,			/* "\0" */
+};
+
+static void test_ndr_messaging_winbind_domain_offline_pull(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_domain_offline msg = {};
+	const DATA_BLOB blob = {
+		.data = discard_const_p(uint8_t, winbind_domain_offline_blob),
+		.length = sizeof(winbind_domain_offline_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_domain_offline_pull(mem_ctx, &blob, &msg);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_STATE_VERSION_1, msg.version);
+	assert_int_equal(0, msg.reserved);
+	assert_string_equal("SAMBA", msg.info.info1.domain);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_domain_offline_push(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_domain_offline msg = {};
+	DATA_BLOB blob = data_blob_null;
+	const DATA_BLOB expected = {
+		.data = discard_const_p(uint8_t, winbind_domain_offline_blob),
+		.length = sizeof(winbind_domain_offline_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_domain_offline_push(mem_ctx, &msg, "SAMBA", &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(expected.length, blob.length);
+	assert_memory_equal(expected.data, blob.data, expected.length);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_domain_offline_roundtrip(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_domain_offline orig = {};
+	struct messaging_winbind_domain_offline decoded = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code err;
+
+	/* No domain is encoded as an empty string. */
+	err = messaging_winbind_domain_offline_push(mem_ctx, &orig, NULL, &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	/* The encoded blob must match the reference vector. */
+	assert_int_equal(sizeof(winbind_domain_offline_blob_empty), blob.length);
+	assert_memory_equal(winbind_domain_offline_blob_empty,
+			    blob.data,
+			    sizeof(winbind_domain_offline_blob_empty));
+
+	err = messaging_winbind_domain_offline_pull(mem_ctx, &blob, &decoded);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_STATE_VERSION_1, decoded.version);
+	assert_string_equal("", decoded.info.info1.domain);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_domain_offline_bad_version(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_domain_offline msg = {};
+	uint8_t bad_blob[] = {
+		0x02, 0x00, 0x00, 0x00, /* version = 2 (unknown) */
+		0x00, 0x00, 0x00, 0x00, /* reserved */
+		0x02, 0x00, 0x00, 0x00, /* union discriminant */
+		0x53, 0x41, 0x4d, 0x42, /* "SAMB" */
+		0x41, 0x00,		/* "A\0" */
+	};
+	const DATA_BLOB blob = {
+		.data = bad_blob,
+		.length = sizeof(bad_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_domain_offline_pull(mem_ctx, &blob, &msg);
+	assert_int_not_equal(NDR_ERR_SUCCESS, err);
+
+	talloc_free(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -5968,6 +6444,38 @@ int main(void)
 			test_ndr_messaging_winbind_disconnect_dc_roundtrip),
 		cmocka_unit_test(
 			test_ndr_messaging_winbind_disconnect_dc_bad_version),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_online_pull),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_online_push),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_online_roundtrip),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_online_bad_version),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_offline_pull),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_offline_push),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_offline_roundtrip),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_offline_bad_version),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_domain_online_pull),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_domain_online_push),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_domain_online_roundtrip),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_domain_online_bad_version),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_domain_offline_pull),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_domain_offline_push),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_domain_offline_roundtrip),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_domain_offline_bad_version),
 	};
 	if (!isatty(1)) {
 		cmocka_set_message_output(CM_OUTPUT_SUBUNIT);

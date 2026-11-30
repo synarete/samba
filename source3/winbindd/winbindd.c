@@ -1180,7 +1180,11 @@ static void winbindd_register_handlers(struct messaging_context *msg_ctx,
 	messaging_register(msg_ctx, NULL,
 			   MSG_WINBIND_OFFLINE, winbind_msg_offline);
 	messaging_register(msg_ctx, NULL,
+			   MSG_WINBIND_OFFLINE_V1, winbind_msg_offline_v1);
+	messaging_register(msg_ctx, NULL,
 			   MSG_WINBIND_ONLINE, winbind_msg_online);
+	messaging_register(msg_ctx, NULL,
+			   MSG_WINBIND_ONLINE_V1, winbind_msg_online_v1);
 	messaging_register(msg_ctx, NULL,
 			   MSG_WINBIND_ONLINESTATUS, winbind_msg_onlinestatus);
 
@@ -1189,6 +1193,12 @@ static void winbindd_register_handlers(struct messaging_context *msg_ctx,
 			   MSG_WINBIND_DOMAIN_OFFLINE, winbind_msg_domain_offline);
 	messaging_register(global_messaging_context(), NULL,
 			   MSG_WINBIND_DOMAIN_ONLINE, winbind_msg_domain_online);
+	messaging_register(global_messaging_context(), NULL,
+			   MSG_WINBIND_DOMAIN_OFFLINE_V1,
+			   winbind_msg_domain_offline_v1);
+	messaging_register(global_messaging_context(), NULL,
+			   MSG_WINBIND_DOMAIN_ONLINE_V1,
+			   winbind_msg_domain_online_v1);
 
 	messaging_register(msg_ctx, NULL,
 			   MSG_WINBIND_VALIDATE_CACHE,

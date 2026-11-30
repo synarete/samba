@@ -1653,3 +1653,159 @@ enum ndr_err_code messaging_winbind_disconnect_dc_pull(
 
 	return NDR_ERR_SUCCESS;
 }
+
+enum ndr_err_code messaging_winbind_online_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_online *msg,
+	const char *domain,
+	DATA_BLOB *blob)
+{
+	msg->info.info1.domain = (domain != NULL) ? domain : "";
+	return ndr_push_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_push_flags_fn_t)ndr_push_messaging_winbind_online);
+}
+
+enum ndr_err_code messaging_winbind_online_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_online *msg)
+{
+	enum ndr_err_code ndr_err;
+
+	*msg = (struct messaging_winbind_online){0};
+
+	ndr_err = ndr_pull_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_pull_flags_fn_t)ndr_pull_messaging_winbind_online);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return ndr_err;
+	}
+
+	if (msg->version != MESSAGING_WINBIND_STATE_VERSION_1) {
+		return NDR_ERR_VALIDATE;
+	}
+
+	return NDR_ERR_SUCCESS;
+}
+
+enum ndr_err_code messaging_winbind_offline_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_offline *msg,
+	const char *domain,
+	DATA_BLOB *blob)
+{
+	msg->info.info1.domain = (domain != NULL) ? domain : "";
+	return ndr_push_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_push_flags_fn_t)ndr_push_messaging_winbind_offline);
+}
+
+enum ndr_err_code messaging_winbind_offline_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_offline *msg)
+{
+	enum ndr_err_code ndr_err;
+
+	*msg = (struct messaging_winbind_offline){0};
+
+	ndr_err = ndr_pull_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_pull_flags_fn_t)ndr_pull_messaging_winbind_offline);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return ndr_err;
+	}
+
+	if (msg->version != MESSAGING_WINBIND_STATE_VERSION_1) {
+		return NDR_ERR_VALIDATE;
+	}
+
+	return NDR_ERR_SUCCESS;
+}
+
+enum ndr_err_code messaging_winbind_domain_online_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_domain_online *msg,
+	const char *domain,
+	DATA_BLOB *blob)
+{
+	msg->info.info1.domain = (domain != NULL) ? domain : "";
+	return ndr_push_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_push_flags_fn_t)ndr_push_messaging_winbind_domain_online);
+}
+
+enum ndr_err_code messaging_winbind_domain_online_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_domain_online *msg)
+{
+	enum ndr_err_code ndr_err;
+
+	*msg = (struct messaging_winbind_domain_online){0};
+
+	ndr_err = ndr_pull_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_pull_flags_fn_t)ndr_pull_messaging_winbind_domain_online);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return ndr_err;
+	}
+
+	if (msg->version != MESSAGING_WINBIND_STATE_VERSION_1) {
+		return NDR_ERR_VALIDATE;
+	}
+
+	return NDR_ERR_SUCCESS;
+}
+
+enum ndr_err_code messaging_winbind_domain_offline_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_domain_offline *msg,
+	const char *domain,
+	DATA_BLOB *blob)
+{
+	msg->info.info1.domain = (domain != NULL) ? domain : "";
+	return ndr_push_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_push_flags_fn_t)ndr_push_messaging_winbind_domain_offline);
+}
+
+enum ndr_err_code messaging_winbind_domain_offline_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_domain_offline *msg)
+{
+	enum ndr_err_code ndr_err;
+
+	*msg = (struct messaging_winbind_domain_offline){0};
+
+	ndr_err = ndr_pull_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_pull_flags_fn_t)ndr_pull_messaging_winbind_domain_offline);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return ndr_err;
+	}
+
+	if (msg->version != MESSAGING_WINBIND_STATE_VERSION_1) {
+		return NDR_ERR_VALIDATE;
+	}
+
+	return NDR_ERR_SUCCESS;
+}

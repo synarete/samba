@@ -79,6 +79,7 @@
 #include "../libcli/security/security.h"
 #include "passdb.h"
 #include "messages.h"
+#include "messages_send.h"
 #include "auth/gensec/gensec.h"
 #include "../libcli/smb/smbXcli_base.h"
 #include "libcli/auth/netlogon_creds_cli.h"
@@ -112,13 +113,8 @@ static bool get_dcs(TALLOC_CTX *mem_ctx, struct winbindd_domain *domain,
 		    uint32_t request_flags);
 static const char *failover_reason_to_string(enum winbindd_failover_reason);
 
-void winbind_msg_domain_offline(struct messaging_context *msg_ctx,
-				void *private_data,
-				uint32_t msg_type,
-				struct server_id server_id,
-				DATA_BLOB *data)
+static void winbind_domain_offline(const char *domain_name)
 {
-	const char *domain_name = (const char *)data->data;
 	struct winbindd_domain *domain;
 
 	domain = find_domain_from_name_noinit(domain_name);
@@ -134,13 +130,39 @@ void winbind_msg_domain_offline(struct messaging_context *msg_ctx,
 	domain->online = false;
 }
 
-void winbind_msg_domain_online(struct messaging_context *msg_ctx,
+void winbind_msg_domain_offline(struct messaging_context *msg_ctx,
 				void *private_data,
 				uint32_t msg_type,
 				struct server_id server_id,
 				DATA_BLOB *data)
 {
-	const char *domain_name = (const char *)data->data;
+	winbind_domain_offline((const char *)data->data);
+}
+
+void winbind_msg_domain_offline_v1(struct messaging_context *msg_ctx,
+				   void *private_data,
+				   uint32_t msg_type,
+				   struct server_id server_id,
+				   DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_domain_offline m = {};
+	enum ndr_err_code ndr_err;
+
+	ndr_err = messaging_winbind_domain_offline_pull(frame, data, &m);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Invalid MSG_WINBIND_DOMAIN_OFFLINE_V1: %s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	winbind_domain_offline(m.info.info1.domain);
+out:
+	TALLOC_FREE(frame);
+}
+
+static void winbind_domain_online(const char *domain_name)
+{
 	struct winbindd_domain *domain;
 
 	domain = find_domain_from_name_noinit(domain_name);
@@ -155,6 +177,37 @@ void winbind_msg_domain_online(struct messaging_context *msg_ctx,
 		  domain->online ? "online" : "offline");
 
 	domain->online = true;
+}
+
+void winbind_msg_domain_online(struct messaging_context *msg_ctx,
+				void *private_data,
+				uint32_t msg_type,
+				struct server_id server_id,
+				DATA_BLOB *data)
+{
+	winbind_domain_online((const char *)data->data);
+}
+
+void winbind_msg_domain_online_v1(struct messaging_context *msg_ctx,
+				  void *private_data,
+				  uint32_t msg_type,
+				  struct server_id server_id,
+				  DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_domain_online m = {};
+	enum ndr_err_code ndr_err;
+
+	ndr_err = messaging_winbind_domain_online_pull(frame, data, &m);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Invalid MSG_WINBIND_DOMAIN_ONLINE_V1: %s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	winbind_domain_online(m.info.info1.domain);
+out:
+	TALLOC_FREE(frame);
 }
 
 /****************************************************************
@@ -184,11 +237,10 @@ void set_domain_offline(struct winbindd_domain *domain)
 
 	/* Send a message to the parent that the domain is offline. */
 	if (parent_pid > 1 && !domain->internal) {
-		messaging_send_buf(global_messaging_context(),
-				   pid_to_procid(parent_pid),
-				   MSG_WINBIND_DOMAIN_OFFLINE,
-				   (uint8_t *)domain->name,
-				   strlen(domain->name) + 1);
+		messaging_send_winbind_domain_offline(
+			global_messaging_context(),
+			pid_to_procid(parent_pid),
+			domain->name);
 	}
 
 	/* Send an offline message to the idmap child when our
@@ -197,11 +249,10 @@ void set_domain_offline(struct winbindd_domain *domain)
 		pid_t idmap_pid = idmap_child_pid();
 
 		if (idmap_pid != 0) {
-			messaging_send_buf(global_messaging_context(),
-					   pid_to_procid(idmap_pid),
-					   MSG_WINBIND_OFFLINE,
-					   (const uint8_t *)domain->name,
-					   strlen(domain->name)+1);
+			messaging_send_winbind_offline(
+				global_messaging_context(),
+				pid_to_procid(idmap_pid),
+				domain->name);
 		}
 	}
 
@@ -259,11 +310,10 @@ static void set_domain_online(struct winbindd_domain *domain)
 
 	/* Send a message to the parent that the domain is online. */
 	if (parent_pid > 1 && !domain->internal) {
-		messaging_send_buf(global_messaging_context(),
-				   pid_to_procid(parent_pid),
-				   MSG_WINBIND_DOMAIN_ONLINE,
-				   (uint8_t *)domain->name,
-				   strlen(domain->name) + 1);
+		messaging_send_winbind_domain_online(
+			global_messaging_context(),
+			pid_to_procid(parent_pid),
+			domain->name);
 	}
 
 	/* Send an online message to the idmap child when our
@@ -273,11 +323,10 @@ static void set_domain_online(struct winbindd_domain *domain)
 		pid_t idmap_pid = idmap_child_pid();
 
 		if (idmap_pid != 0) {
-			messaging_send_buf(global_messaging_context(),
-					   pid_to_procid(idmap_pid),
-					   MSG_WINBIND_ONLINE,
-					   (const uint8_t *)domain->name,
-					   strlen(domain->name)+1);
+			messaging_send_winbind_online(
+				global_messaging_context(),
+				pid_to_procid(idmap_pid),
+				domain->name);
 		}
 	}
 
