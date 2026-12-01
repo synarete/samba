@@ -810,6 +810,12 @@ run_messaging_tests()
 		"MSG_WINBIND_DISCONNECT_DC" \
 		smbcontrol_ok winbindd disconnect-dc
 
+	# The winbindd parent replies with the global and per-domain state.
+	run_msg_test "smbcontrol winbindd onlinestatus" \
+		"MSG_WINBIND_ONLINESTATUS" \
+		smbcontrol_reply "^PID [0-9:]+: global:(Online|Offline) " \
+		winbindd onlinestatus
+
 	# The winbindd parent forwards online/offline to its children, which
 	# in turn tell the parent about the domain state
 	# (MSG_WINBIND_DOMAIN_ONLINE/OFFLINE) and the idmap child about the

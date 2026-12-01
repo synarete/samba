@@ -226,4 +226,8 @@ NTSTATUS messaging_send_winbind_domain_offline(
 	struct server_id dst,
 	const char *domain);
 
+NTSTATUS messaging_send_winbind_req_onlinestatus(
+	struct messaging_context *msg_ctx,
+	struct server_id dst);
+
 #endif /* __SOURCE3_MESSAGES_SEND_H__ */
