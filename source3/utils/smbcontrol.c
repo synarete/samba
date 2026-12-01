@@ -1470,20 +1470,56 @@ static bool do_winbind_offline(struct tevent_context *ev_ctx,
 	return ret;
 }
 
+static void winbind_onlinestatus_cb_v1(struct messaging_context *msg,
+				       void *private_data,
+				       uint32_t msg_type,
+				       struct server_id pid,
+				       DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_onlinestatus reply = {};
+	struct server_id_buf pidstr;
+	enum ndr_err_code ndr_err;
+
+	ndr_err = messaging_winbind_onlinestatus_pull(frame, data, &reply);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		fprintf(stderr,
+			"Invalid MSG_WINBIND_ONLINESTATUS from PID %s: %s\n",
+			server_id_str_buf(pid, &pidstr),
+			ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	printf("PID %s: %s",
+	       server_id_str_buf(pid, &pidstr),
+	       reply.info.info1.status);
+	num_replies++;
+out:
+	TALLOC_FREE(frame);
+}
+
 static bool do_winbind_onlinestatus(struct tevent_context *ev_ctx,
 				    struct messaging_context *msg_ctx,
 				    const struct server_id pid,
 				    const int argc, const char **argv)
 {
+	const bool v1 = messaging_use_ndr_v1();
+	const uint32_t reply_type = v1 ? MSG_WINBIND_ONLINESTATUS_V1
+				       : MSG_WINBIND_ONLINESTATUS;
+
 	if (argc != 1) {
 		fprintf(stderr, "Usage: smbcontrol winbindd onlinestatus\n");
 		return False;
 	}
 
-	messaging_register(msg_ctx, NULL, MSG_WINBIND_ONLINESTATUS,
-			   print_pid_string_cb);
+	messaging_register(msg_ctx,
+			   NULL,
+			   reply_type,
+			   v1 ? winbind_onlinestatus_cb_v1 : print_pid_string_cb);
 
-	if (!send_message(msg_ctx, pid, MSG_WINBIND_ONLINESTATUS, NULL, 0)) {
+	if (!NT_STATUS_IS_OK(
+		    messaging_send_winbind_req_onlinestatus(msg_ctx, pid))) {
+		messaging_deregister(msg_ctx, reply_type, NULL);
 		return False;
 	}
 
@@ -1494,7 +1530,7 @@ static bool do_winbind_onlinestatus(struct tevent_context *ev_ctx,
 	if (num_replies == 0)
 		printf("No replies received\n");
 
-	messaging_deregister(msg_ctx, MSG_WINBIND_ONLINESTATUS, NULL);
+	messaging_deregister(msg_ctx, reply_type, NULL);
 
 	return num_replies;
 }

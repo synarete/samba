@@ -181,6 +181,7 @@ interface messaging
 		MSG_WINBIND_OFFLINE		= 0x0404,
 		MSG_WINBIND_OFFLINE_V1		= 0x1404,
 		MSG_WINBIND_ONLINESTATUS	= 0x0405,
+		MSG_WINBIND_ONLINESTATUS_V1	= 0x1405,
 
 		MSG_WINBIND_VALIDATE_CACHE	= 0x0408,
 		MSG_WINBIND_DUMP_DOMAIN_LIST	= 0x0409,
@@ -952,6 +953,31 @@ interface messaging
 		[value(0)] uint32                                       reserved;
 		[switch_is(version)] messaging_winbind_domain_offlineU info;
 	} messaging_winbind_domain_offline;
+
+	/* MSG_WINBIND_ONLINESTATUS (request and reply) */
+	typedef [public, v1_enum] enum {
+		MESSAGING_WINBIND_ONLINESTATUS_VERSION_1 = 0x00000001
+	} messaging_winbind_onlinestatus_version_values;
+
+	typedef struct {
+		utf8string status;
+	} messaging_winbind_onlinestatus_v1;
+
+	typedef [switch_type(messaging_winbind_onlinestatus_version_values)] union {
+		[case(MESSAGING_WINBIND_ONLINESTATUS_VERSION_1)] messaging_winbind_onlinestatus_v1 info1;
+		[default] ;
+	} messaging_winbind_onlinestatusU;
+
+	typedef [public] struct {
+		[value(MESSAGING_WINBIND_ONLINESTATUS_VERSION_1)] messaging_winbind_onlinestatus_version_values version;
+		[value(0)] uint32                                  reserved;
+	} messaging_winbind_req_onlinestatus;
+
+	typedef [public] struct {
+		[value(MESSAGING_WINBIND_ONLINESTATUS_VERSION_1)] messaging_winbind_onlinestatus_version_values version;
+		[value(0)] uint32                                  reserved;
+		[switch_is(version)] messaging_winbind_onlinestatusU info;
+	} messaging_winbind_onlinestatus;
 
 	/* messaging struct sent across the sockets and stored in the tdb */
 

@@ -1279,6 +1279,48 @@ void winbind_msg_onlinestatus(struct messaging_context *msg_ctx,
 	TALLOC_FREE(mem_ctx);
 }
 
+void winbind_msg_onlinestatus_v1(struct messaging_context *msg_ctx,
+				 void *private_data,
+				 uint32_t msg_type,
+				 struct server_id server_id,
+				 DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_req_onlinestatus req = {};
+	struct messaging_winbind_onlinestatus reply = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code ndr_err;
+	const char *message = NULL;
+
+	ndr_err = messaging_winbind_req_onlinestatus_pull(frame, data, &req);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Invalid MSG_WINBIND_ONLINESTATUS_V1: %s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	DBG_NOTICE("winbind_msg_onlinestatus_v1 received.\n");
+
+	message = collect_onlinestatus(frame);
+	if (message == NULL) {
+		goto out;
+	}
+
+	ndr_err = messaging_winbind_onlinestatus_push(frame,
+						      &reply,
+						      message,
+						      &blob);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Failed to push MSG_WINBIND_ONLINESTATUS_V1: %s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	messaging_send(msg_ctx, server_id, MSG_WINBIND_ONLINESTATUS_V1, &blob);
+out:
+	TALLOC_FREE(frame);
+}
+
 void winbind_msg_dump_domain_list(struct messaging_context *msg_ctx,
 				  void *private_data,
 				  uint32_t msg_type,
@@ -1805,6 +1847,8 @@ NTSTATUS winbindd_reinit_after_fork(const struct winbindd_child *myself,
 			     MSG_WINBIND_ONLINE_V1, NULL);
 	messaging_deregister(global_messaging_context(),
 			     MSG_WINBIND_ONLINESTATUS, NULL);
+	messaging_deregister(global_messaging_context(),
+			     MSG_WINBIND_ONLINESTATUS_V1, NULL);
 	messaging_deregister(global_messaging_context(),
 			     MSG_WINBIND_DUMP_DOMAIN_LIST, NULL);
 	messaging_deregister(global_messaging_context(),

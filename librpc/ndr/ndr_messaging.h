@@ -508,4 +508,25 @@ enum ndr_err_code messaging_winbind_domain_offline_pull(
 	const DATA_BLOB *blob,
 	struct messaging_winbind_domain_offline *msg);
 
+enum ndr_err_code messaging_winbind_req_onlinestatus_push(
+	TALLOC_CTX *mem_ctx,
+	const struct messaging_winbind_req_onlinestatus *msg,
+	DATA_BLOB *blob);
+
+enum ndr_err_code messaging_winbind_req_onlinestatus_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_req_onlinestatus *msg);
+
+enum ndr_err_code messaging_winbind_onlinestatus_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_onlinestatus *msg,
+	const char *status,
+	DATA_BLOB *blob);
+
+enum ndr_err_code messaging_winbind_onlinestatus_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_onlinestatus *msg);
+
 #endif /* __LIBRPC_NDR_NDR_MESSAGING_H__ */

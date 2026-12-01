@@ -6223,6 +6223,206 @@ static void test_ndr_messaging_winbind_domain_offline_bad_version(void **state)
 	talloc_free(mem_ctx);
 }
 
+/* MSG_WINBIND_ONLINESTATUS (request) */
+/*
+ * Wire encoding of messaging_winbind_req_onlinestatus:
+ *
+ *   01 00 00 00  - version (MESSAGING_WINBIND_ONLINESTATUS_VERSION_1 = 1)
+ *   00 00 00 00  - reserved
+ *
+ * No payload: this message is a request with no body.
+ */
+static const uint8_t winbind_req_onlinestatus_blob[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+};
+
+static void test_ndr_messaging_winbind_req_onlinestatus_pull(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_req_onlinestatus msg = {};
+	const DATA_BLOB blob = {
+		.data = discard_const_p(uint8_t,
+					winbind_req_onlinestatus_blob),
+		.length = sizeof(winbind_req_onlinestatus_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_req_onlinestatus_pull(mem_ctx, &blob, &msg);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_ONLINESTATUS_VERSION_1, msg.version);
+	assert_int_equal(0, msg.reserved);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_req_onlinestatus_push(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_req_onlinestatus msg = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code err;
+
+	err = messaging_winbind_req_onlinestatus_push(mem_ctx, &msg, &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(sizeof(winbind_req_onlinestatus_blob), blob.length);
+	assert_memory_equal(winbind_req_onlinestatus_blob,
+			    blob.data,
+			    sizeof(winbind_req_onlinestatus_blob));
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_req_onlinestatus_bad_version(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_req_onlinestatus msg = {};
+	uint8_t bad_blob[] = {
+		0x02, 0x00, 0x00, 0x00, /* version = 2 (unknown) */
+		0x00, 0x00, 0x00, 0x00, /* reserved */
+	};
+	const DATA_BLOB blob = {
+		.data = bad_blob,
+		.length = sizeof(bad_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_req_onlinestatus_pull(mem_ctx, &blob, &msg);
+	assert_int_not_equal(NDR_ERR_SUCCESS, err);
+
+	talloc_free(mem_ctx);
+}
+
+/* MSG_WINBIND_ONLINESTATUS (reply) */
+/*
+ * Wire encoding of messaging_winbind_onlinestatus with
+ * status = "global:Online \n":
+ *
+ *   01 00 00 00  - version (MESSAGING_WINBIND_ONLINESTATUS_VERSION_1 = 1)
+ *   00 00 00 00  - reserved
+ *   01 00 00 00  - union discriminant (version repeated inside union)
+ *   67 6c 6f 62  - "glob" (UTF-8)
+ *   61 6c 3a 4f  - "al:O"
+ *   6e 6c 69 6e  - "nlin"
+ *   65 20 0a 00  - "e \n\0"
+ */
+static const uint8_t winbind_onlinestatus_blob[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x67, 0x6c, 0x6f, 0x62, /* "glob" */
+	0x61, 0x6c, 0x3a, 0x4f, /* "al:O" */
+	0x6e, 0x6c, 0x69, 0x6e, /* "nlin" */
+	0x65, 0x20, 0x0a, 0x00, /* "e \n\0" */
+};
+
+/*
+ * Wire encoding of messaging_winbind_onlinestatus with an empty status:
+ * the same header followed by a single nul byte.
+ */
+static const uint8_t winbind_onlinestatus_blob_empty[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x00,			/* "\0" */
+};
+
+static void test_ndr_messaging_winbind_onlinestatus_pull(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_onlinestatus msg = {};
+	const DATA_BLOB blob = {
+		.data = discard_const_p(uint8_t, winbind_onlinestatus_blob),
+		.length = sizeof(winbind_onlinestatus_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_onlinestatus_pull(mem_ctx, &blob, &msg);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_ONLINESTATUS_VERSION_1, msg.version);
+	assert_int_equal(0, msg.reserved);
+	assert_string_equal("global:Online \n", msg.info.info1.status);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_onlinestatus_push(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_onlinestatus msg = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code err;
+
+	err = messaging_winbind_onlinestatus_push(mem_ctx,
+						  &msg,
+						  "global:Online \n",
+						  &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(sizeof(winbind_onlinestatus_blob), blob.length);
+	assert_memory_equal(winbind_onlinestatus_blob,
+			    blob.data,
+			    sizeof(winbind_onlinestatus_blob));
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_onlinestatus_roundtrip(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_onlinestatus orig = {};
+	struct messaging_winbind_onlinestatus decoded = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code err;
+
+	/* No status is encoded as an empty string. */
+	err = messaging_winbind_onlinestatus_push(mem_ctx, &orig, NULL, &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	/* The encoded blob must match the reference vector. */
+	assert_int_equal(sizeof(winbind_onlinestatus_blob_empty), blob.length);
+	assert_memory_equal(winbind_onlinestatus_blob_empty,
+			    blob.data,
+			    sizeof(winbind_onlinestatus_blob_empty));
+
+	err = messaging_winbind_onlinestatus_pull(mem_ctx, &blob, &decoded);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_ONLINESTATUS_VERSION_1,
+			 decoded.version);
+	assert_string_equal("", decoded.info.info1.status);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_onlinestatus_bad_version(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_onlinestatus msg = {};
+	uint8_t bad_blob[] = {
+		0x02, 0x00, 0x00, 0x00, /* version = 2 (unknown) */
+		0x00, 0x00, 0x00, 0x00, /* reserved */
+		0x02, 0x00, 0x00, 0x00, /* union discriminant */
+		0x67, 0x6c, 0x6f, 0x62, /* "glob" */
+		0x61, 0x6c, 0x3a, 0x4f, /* "al:O" */
+		0x6e, 0x6c, 0x69, 0x6e, /* "nlin" */
+		0x65, 0x20, 0x0a, 0x00, /* "e \n\0" */
+	};
+	const DATA_BLOB blob = {
+		.data = bad_blob,
+		.length = sizeof(bad_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_onlinestatus_pull(mem_ctx, &blob, &msg);
+	assert_int_not_equal(NDR_ERR_SUCCESS, err);
+
+	talloc_free(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -6476,6 +6676,18 @@ int main(void)
 			test_ndr_messaging_winbind_domain_offline_roundtrip),
 		cmocka_unit_test(
 			test_ndr_messaging_winbind_domain_offline_bad_version),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_req_onlinestatus_pull),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_req_onlinestatus_push),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_req_onlinestatus_bad_version),
+		cmocka_unit_test(test_ndr_messaging_winbind_onlinestatus_pull),
+		cmocka_unit_test(test_ndr_messaging_winbind_onlinestatus_push),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_onlinestatus_roundtrip),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_onlinestatus_bad_version),
 	};
 	if (!isatty(1)) {
 		cmocka_set_message_output(CM_OUTPUT_SUBUNIT);

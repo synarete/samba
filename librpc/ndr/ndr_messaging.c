@@ -1809,3 +1809,81 @@ enum ndr_err_code messaging_winbind_domain_offline_pull(
 
 	return NDR_ERR_SUCCESS;
 }
+
+enum ndr_err_code messaging_winbind_req_onlinestatus_push(
+	TALLOC_CTX *mem_ctx,
+	const struct messaging_winbind_req_onlinestatus *msg,
+	DATA_BLOB *blob)
+{
+	return ndr_push_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_push_flags_fn_t)
+			ndr_push_messaging_winbind_req_onlinestatus);
+}
+
+enum ndr_err_code messaging_winbind_req_onlinestatus_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_req_onlinestatus *msg)
+{
+	enum ndr_err_code ndr_err;
+
+	*msg = (struct messaging_winbind_req_onlinestatus){0};
+
+	ndr_err = ndr_pull_struct_blob_all(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_pull_flags_fn_t)
+			ndr_pull_messaging_winbind_req_onlinestatus);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return ndr_err;
+	}
+
+	if (msg->version != MESSAGING_WINBIND_ONLINESTATUS_VERSION_1) {
+		return NDR_ERR_VALIDATE;
+	}
+
+	return NDR_ERR_SUCCESS;
+}
+
+enum ndr_err_code messaging_winbind_onlinestatus_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_onlinestatus *msg,
+	const char *status,
+	DATA_BLOB *blob)
+{
+	msg->info.info1.status = (status != NULL) ? status : "";
+	return ndr_push_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_push_flags_fn_t)ndr_push_messaging_winbind_onlinestatus);
+}
+
+enum ndr_err_code messaging_winbind_onlinestatus_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_onlinestatus *msg)
+{
+	enum ndr_err_code ndr_err;
+
+	*msg = (struct messaging_winbind_onlinestatus){0};
+
+	ndr_err = ndr_pull_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_pull_flags_fn_t)ndr_pull_messaging_winbind_onlinestatus);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return ndr_err;
+	}
+
+	if (msg->version != MESSAGING_WINBIND_ONLINESTATUS_VERSION_1) {
+		return NDR_ERR_VALIDATE;
+	}
+
+	return NDR_ERR_SUCCESS;
+}
