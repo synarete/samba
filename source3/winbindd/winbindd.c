@@ -1191,6 +1191,10 @@ static void winbindd_register_handlers(struct messaging_context *msg_ctx,
 			   winbind_msg_online_v1);
 	messaging_register(msg_ctx, NULL,
 			   MSG_WINBIND_ONLINESTATUS, winbind_msg_onlinestatus);
+	messaging_register(msg_ctx,
+			   NULL,
+			   MSG_WINBIND_ONLINESTATUS_V1,
+			   winbind_msg_onlinestatus_v1);
 
 	/* Handle domain online/offline messages for domains */
 	messaging_register(global_messaging_context(), NULL,
