@@ -1887,3 +1887,85 @@ enum ndr_err_code messaging_winbind_onlinestatus_pull(
 
 	return NDR_ERR_SUCCESS;
 }
+
+enum ndr_err_code messaging_winbind_req_dump_domain_list_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_req_dump_domain_list *msg,
+	const char *domain,
+	DATA_BLOB *blob)
+{
+	msg->info.info1.domain = (domain != NULL) ? domain : "";
+	return ndr_push_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_push_flags_fn_t)
+			ndr_push_messaging_winbind_req_dump_domain_list);
+}
+
+enum ndr_err_code messaging_winbind_req_dump_domain_list_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_req_dump_domain_list *msg)
+{
+	enum ndr_err_code ndr_err;
+
+	*msg = (struct messaging_winbind_req_dump_domain_list){0};
+
+	ndr_err = ndr_pull_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_pull_flags_fn_t)
+			ndr_pull_messaging_winbind_req_dump_domain_list);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return ndr_err;
+	}
+
+	if (msg->version != MESSAGING_WINBIND_DUMP_DOMAIN_LIST_VERSION_1) {
+		return NDR_ERR_VALIDATE;
+	}
+
+	return NDR_ERR_SUCCESS;
+}
+
+enum ndr_err_code messaging_winbind_dump_domain_list_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_dump_domain_list *msg,
+	const char *domain_list,
+	DATA_BLOB *blob)
+{
+	msg->info.info1.domain_list = (domain_list != NULL) ? domain_list : "";
+	return ndr_push_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_push_flags_fn_t)
+			ndr_push_messaging_winbind_dump_domain_list);
+}
+
+enum ndr_err_code messaging_winbind_dump_domain_list_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_dump_domain_list *msg)
+{
+	enum ndr_err_code ndr_err;
+
+	*msg = (struct messaging_winbind_dump_domain_list){0};
+
+	ndr_err = ndr_pull_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_pull_flags_fn_t)
+			ndr_pull_messaging_winbind_dump_domain_list);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return ndr_err;
+	}
+
+	if (msg->version != MESSAGING_WINBIND_DUMP_DOMAIN_LIST_VERSION_1) {
+		return NDR_ERR_VALIDATE;
+	}
+
+	return NDR_ERR_SUCCESS;
+}
