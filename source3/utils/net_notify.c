@@ -102,6 +102,7 @@ static int net_notify_listen(struct net_context *c, int argc,
 		d_fprintf(stderr, "Sending rec_change to %s returned %s\n",
 			  server_id_str_buf(notifyd, &idbuf),
 			  nt_errstr(status));
+		messaging_deregister(c->msg_ctx, MSG_PVFS_NOTIFY, NULL);
 		return -1;
 	}
 
