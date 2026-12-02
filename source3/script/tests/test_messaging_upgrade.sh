@@ -822,6 +822,13 @@ run_messaging_tests()
 		smbcontrol_reply "^PID [0-9:]+: " \
 		winbindd dump-domain-list
 
+	# The winbindd parent forks a child which validates the cache and
+	# replies with the result.
+	run_msg_test "smbcontrol winbindd validate-cache" \
+		"MSG_WINBIND_VALIDATE_CACHE" \
+		smbcontrol_reply "^Winbindd cache is (NOT )?valid" \
+		winbindd validate-cache
+
 	# The winbindd parent forwards online/offline to its children, which
 	# in turn tell the parent about the domain state
 	# (MSG_WINBIND_DOMAIN_ONLINE/OFFLINE) and the idmap child about the

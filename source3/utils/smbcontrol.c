@@ -1636,25 +1636,57 @@ static void winbind_validate_cache_cb(struct messaging_context *msg,
 	num_replies++;
 }
 
+static void winbind_validate_cache_cb_v1(struct messaging_context *msg,
+					 void *private_data,
+					 uint32_t msg_type,
+					 struct server_id pid,
+					 DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_validate_cache reply = {};
+	struct server_id_buf src_string;
+	enum ndr_err_code ndr_err;
+
+	ndr_err = messaging_winbind_validate_cache_pull(frame, data, &reply);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		fprintf(stderr,
+			"Invalid MSG_WINBIND_VALIDATE_CACHE from PID %s: %s\n",
+			server_id_str_buf(pid, &src_string),
+			ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	printf("Winbindd cache is %svalid. (answer from pid %s)\n",
+	       (reply.info.info1.result == 0 ? "" : "NOT "),
+	       server_id_str_buf(pid, &src_string));
+	num_replies++;
+out:
+	TALLOC_FREE(frame);
+}
+
 static bool do_winbind_validate_cache(struct tevent_context *ev_ctx,
 				      struct messaging_context *msg_ctx,
 				      const struct server_id pid,
 				      const int argc, const char **argv)
 {
-	struct server_id myid;
-
-	myid = messaging_server_id(msg_ctx);
+	const bool v1 = messaging_use_ndr_v1();
+	const uint32_t reply_type = v1 ? MSG_WINBIND_VALIDATE_CACHE_V1
+				       : MSG_WINBIND_VALIDATE_CACHE;
 
 	if (argc != 1) {
 		fprintf(stderr, "Usage: smbcontrol winbindd validate-cache\n");
 		return False;
 	}
 
-	messaging_register(msg_ctx, NULL, MSG_WINBIND_VALIDATE_CACHE,
-			   winbind_validate_cache_cb);
+	messaging_register(msg_ctx,
+			   NULL,
+			   reply_type,
+			   v1 ? winbind_validate_cache_cb_v1
+			      : winbind_validate_cache_cb);
 
-	if (!send_message(msg_ctx, pid, MSG_WINBIND_VALIDATE_CACHE, &myid,
-			  sizeof(myid))) {
+	if (!NT_STATUS_IS_OK(
+		    messaging_send_winbind_req_validate_cache(msg_ctx, pid))) {
+		messaging_deregister(msg_ctx, reply_type, NULL);
 		return False;
 	}
 
@@ -1664,7 +1696,7 @@ static bool do_winbind_validate_cache(struct tevent_context *ev_ctx,
 		printf("No replies received\n");
 	}
 
-	messaging_deregister(msg_ctx, MSG_WINBIND_VALIDATE_CACHE, NULL);
+	messaging_deregister(msg_ctx, reply_type, NULL);
 
 	return num_replies;
 }

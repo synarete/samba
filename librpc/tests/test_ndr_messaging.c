@@ -6682,6 +6682,194 @@ static void test_ndr_messaging_winbind_dump_domain_list_bad_version(void **state
 	talloc_free(mem_ctx);
 }
 
+/* MSG_WINBIND_VALIDATE_CACHE (request) */
+/*
+ * Wire encoding of messaging_winbind_req_validate_cache:
+ *
+ *   01 00 00 00  - version (MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1 = 1)
+ *   00 00 00 00  - reserved
+ *
+ * No payload: this message is a request with no body.
+ */
+static const uint8_t winbind_req_validate_cache_blob[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+};
+
+static void test_ndr_messaging_winbind_req_validate_cache_pull(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_req_validate_cache msg = {};
+	const DATA_BLOB blob = {
+		.data = discard_const_p(uint8_t,
+					winbind_req_validate_cache_blob),
+		.length = sizeof(winbind_req_validate_cache_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_req_validate_cache_pull(mem_ctx, &blob, &msg);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1,
+			 msg.version);
+	assert_int_equal(0, msg.reserved);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_req_validate_cache_push(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_req_validate_cache msg = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code err;
+
+	err = messaging_winbind_req_validate_cache_push(mem_ctx, &msg, &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(sizeof(winbind_req_validate_cache_blob), blob.length);
+	assert_memory_equal(winbind_req_validate_cache_blob,
+			    blob.data,
+			    sizeof(winbind_req_validate_cache_blob));
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_req_validate_cache_bad_version(
+	void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_req_validate_cache msg = {};
+	uint8_t bad_blob[] = {
+		0x02, 0x00, 0x00, 0x00, /* version = 2 (unknown) */
+		0x00, 0x00, 0x00, 0x00, /* reserved */
+	};
+	const DATA_BLOB blob = {
+		.data = bad_blob,
+		.length = sizeof(bad_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_req_validate_cache_pull(mem_ctx, &blob, &msg);
+	assert_int_not_equal(NDR_ERR_SUCCESS, err);
+
+	talloc_free(mem_ctx);
+}
+
+/* MSG_WINBIND_VALIDATE_CACHE (reply) */
+/*
+ * Wire encoding of messaging_winbind_validate_cache with result = 1
+ * (cache is NOT valid):
+ *
+ *   01 00 00 00  - version (MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1 = 1)
+ *   00 00 00 00  - reserved
+ *   01 00 00 00  - union discriminant (version repeated inside union)
+ *   01           - result
+ */
+static const uint8_t winbind_validate_cache_blob[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x01,			/* result */
+};
+
+/* Wire encoding of the same reply with result = 0 (cache is valid). */
+static const uint8_t winbind_validate_cache_blob_valid[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x00,			/* result */
+};
+
+static void test_ndr_messaging_winbind_validate_cache_pull(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_validate_cache msg = {};
+	const DATA_BLOB blob = {
+		.data = discard_const_p(uint8_t, winbind_validate_cache_blob),
+		.length = sizeof(winbind_validate_cache_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_validate_cache_pull(mem_ctx, &blob, &msg);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1,
+			 msg.version);
+	assert_int_equal(0, msg.reserved);
+	assert_int_equal(1, msg.info.info1.result);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_validate_cache_push(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_validate_cache msg = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code err;
+
+	err = messaging_winbind_validate_cache_push(mem_ctx, &msg, 1, &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(sizeof(winbind_validate_cache_blob), blob.length);
+	assert_memory_equal(winbind_validate_cache_blob,
+			    blob.data,
+			    sizeof(winbind_validate_cache_blob));
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_validate_cache_roundtrip(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_validate_cache orig = {};
+	struct messaging_winbind_validate_cache decoded = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code err;
+
+	err = messaging_winbind_validate_cache_push(mem_ctx, &orig, 0, &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	/* The encoded blob must match the reference vector. */
+	assert_int_equal(sizeof(winbind_validate_cache_blob_valid),
+			 blob.length);
+	assert_memory_equal(winbind_validate_cache_blob_valid,
+			    blob.data,
+			    sizeof(winbind_validate_cache_blob_valid));
+
+	err = messaging_winbind_validate_cache_pull(mem_ctx, &blob, &decoded);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1,
+			 decoded.version);
+	assert_int_equal(0, decoded.info.info1.result);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_winbind_validate_cache_bad_version(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_winbind_validate_cache msg = {};
+	uint8_t bad_blob[] = {
+		0x02, 0x00, 0x00, 0x00, /* version = 2 (unknown) */
+		0x00, 0x00, 0x00, 0x00, /* reserved */
+		0x02, 0x00, 0x00, 0x00, /* union discriminant */
+		0x01,			/* result */
+	};
+	const DATA_BLOB blob = {
+		.data = bad_blob,
+		.length = sizeof(bad_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_winbind_validate_cache_pull(mem_ctx, &blob, &msg);
+	assert_int_not_equal(NDR_ERR_SUCCESS, err);
+
+	talloc_free(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -6963,6 +7151,18 @@ int main(void)
 			test_ndr_messaging_winbind_dump_domain_list_roundtrip),
 		cmocka_unit_test(
 			test_ndr_messaging_winbind_dump_domain_list_bad_version),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_req_validate_cache_pull),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_req_validate_cache_push),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_req_validate_cache_bad_version),
+		cmocka_unit_test(test_ndr_messaging_winbind_validate_cache_pull),
+		cmocka_unit_test(test_ndr_messaging_winbind_validate_cache_push),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_validate_cache_roundtrip),
+		cmocka_unit_test(
+			test_ndr_messaging_winbind_validate_cache_bad_version),
 	};
 	if (!isatty(1)) {
 		cmocka_set_message_output(CM_OUTPUT_SUBUNIT);

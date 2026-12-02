@@ -235,4 +235,8 @@ NTSTATUS messaging_send_winbind_req_dump_domain_list(
 	struct server_id dst,
 	const char *domain);
 
+NTSTATUS messaging_send_winbind_req_validate_cache(
+	struct messaging_context *msg_ctx,
+	struct server_id dst);
+
 #endif /* __SOURCE3_MESSAGES_SEND_H__ */
