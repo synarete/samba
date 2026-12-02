@@ -25,6 +25,7 @@
 
 #include "lib/replace/replace.h"
 #include "lib/util/bytearray.h"
+#include "lib/util/byteorder.h"
 
 static void torture_pull_le_u8(void **state)
 {
@@ -400,6 +401,166 @@ static void torture_push_be_u64(void **state)
 	assert_int_equal(result, 0xfffefffe);
 }
 
+/*
+ * The BSWAP_U*() macros only use constant expressions,
+ * so they can also be used in static initializers.
+ */
+static const uint16_t bswap_u16_static = BSWAP_U16(0x1234);
+static const uint32_t bswap_u32_static = BSWAP_U32(0x12345678);
+static const uint64_t bswap_u64_static = BSWAP_U64(0x0123456789abcdefULL);
+
+static void torture_bswap_u16(void **state)
+{
+	uint8_t data[2] = {0x12, 0x34};
+	uint16_t result = 0;
+
+	(void)state;
+
+	assert_int_equal(BSWAP_U16(0x1234), 0x3412);
+	assert_int_equal(BSWAP_U16(0x00ff), 0xff00);
+	assert_int_equal(BSWAP_U16(0xff00), 0x00ff);
+	assert_int_equal(BSWAP_U16(0), 0);
+	assert_int_equal(BSWAP_U16(0xffff), 0xffff);
+	assert_int_equal(bswap_u16_static, 0x3412);
+
+	/* The value is truncated to 16 bits first */
+	assert_int_equal(BSWAP_U16(0xabcd1234), 0x3412);
+
+	/* The result is a uint16_t */
+	assert_int_equal(sizeof(BSWAP_U16(0x1234)), sizeof(uint16_t));
+
+	/* Applying it twice gives the original value */
+	assert_int_equal(BSWAP_U16(BSWAP_U16(0xfedc)), 0xfedc);
+
+	/* It converts between little and big endian */
+	result = BSWAP_U16(PULL_LE_U16(data, 0));
+	assert_int_equal(result, PULL_BE_U16(data, 0));
+}
+
+static void torture_bswap_u32(void **state)
+{
+	uint8_t data[4] = {0x12, 0x34, 0x56, 0x78};
+	uint32_t result = 0;
+
+	(void)state;
+
+	assert_int_equal(BSWAP_U32(0x12345678), 0x78563412);
+	assert_int_equal(BSWAP_U32(0x000000ff), 0xff000000);
+	assert_int_equal(BSWAP_U32(0xff000000), 0x000000ff);
+	assert_int_equal(BSWAP_U32(0x0000ff00), 0x00ff0000);
+	assert_int_equal(BSWAP_U32(0), 0);
+	assert_int_equal(BSWAP_U32(0xffffffff), 0xffffffff);
+	assert_int_equal(bswap_u32_static, 0x78563412);
+
+	/* The value is truncated to 32 bits first */
+	assert_int_equal(BSWAP_U32(0xabcdef0012345678ULL), 0x78563412);
+
+	/* The result is a uint32_t */
+	assert_int_equal(sizeof(BSWAP_U32(0x12345678)), sizeof(uint32_t));
+
+	/* Applying it twice gives the original value */
+	assert_int_equal(BSWAP_U32(BSWAP_U32(0xfedcba98)), 0xfedcba98);
+
+	/* It converts between little and big endian */
+	result = BSWAP_U32(PULL_LE_U32(data, 0));
+	assert_int_equal(result, PULL_BE_U32(data, 0));
+}
+
+static void torture_bswap_u64(void **state)
+{
+	uint8_t data[8] = {0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef};
+	uint64_t result = 0;
+
+	(void)state;
+
+	assert_int_equal(BSWAP_U64(0x0123456789abcdefULL),
+			 0xefcdab8967452301ULL);
+	assert_int_equal(BSWAP_U64(0x00000000000000ffULL),
+			 0xff00000000000000ULL);
+	assert_int_equal(BSWAP_U64(0xff00000000000000ULL),
+			 0x00000000000000ffULL);
+	assert_int_equal(BSWAP_U64(0x00000000ffffffffULL),
+			 0xffffffff00000000ULL);
+	assert_int_equal(BSWAP_U64(0), 0);
+	assert_int_equal(BSWAP_U64(0xffffffffffffffffULL),
+			 0xffffffffffffffffULL);
+	assert_int_equal(bswap_u64_static, 0xefcdab8967452301ULL);
+
+	/* The result is a uint64_t */
+	assert_int_equal(sizeof(BSWAP_U64(0x0123456789abcdefULL)),
+			 sizeof(uint64_t));
+
+	/* Applying it twice gives the original value */
+	assert_int_equal(BSWAP_U64(BSWAP_U64(0xfedcba9876543210ULL)),
+			 0xfedcba9876543210ULL);
+
+	/* It converts between little and big endian */
+	result = BSWAP_U64(PULL_LE_U64(data, 0));
+	assert_int_equal(result, PULL_BE_U64(data, 0));
+}
+
+/*
+ * BSWAP_U16() and BSWAP_U32() replace SREV() and IREV()
+ * from byteorder.h, this test will be removed together
+ * with them.
+ *
+ * BREV() is not compared, it shifts the uint32_t result
+ * of IREV() by 32 bits, which is undefined behaviour.
+ */
+static void torture_bswap_vs_rev(void **state)
+{
+	uint64_t v = 0;
+	size_t i;
+
+	(void)state;
+
+	/* single bits and pairs of adjacent bits */
+	for (i = 0; i < 32; i++) {
+		uint32_t b1 = UINT32_C(1) << i;
+		uint32_t b2 = UINT32_C(3) << i;
+
+		assert_int_equal(BSWAP_U32(b1), IREV(b1));
+		assert_int_equal(BSWAP_U32(b2), IREV(b2));
+		assert_int_equal(BSWAP_U16(b1), SREV(b1 & 0xffff));
+		assert_int_equal(BSWAP_U16(b2), SREV(b2 & 0xffff));
+	}
+
+	/* pseudo random values */
+	v = UINT64_C(0x0123456789abcdef);
+	for (i = 0; i < 100000; i++) {
+		uint32_t u32 = (uint32_t)(v >> 32);
+		uint16_t u16 = (uint16_t)(v >> 16);
+		int32_t i32 = (int32_t)u32;
+
+		assert_int_equal(BSWAP_U32(u32), IREV(u32));
+		assert_int_equal(BSWAP_U16(u16), SREV(u16));
+
+		/*
+		 * Signed values, e.g. source3/winbindd/idmap_tdb.c
+		 * used IREV() on int32_t values.
+		 */
+		assert_int_equal((int32_t)BSWAP_U32(i32),
+				 (int32_t)IREV(i32));
+
+		/* BSWAP_U64() swaps and exchanges the 32 bit halves */
+		assert_int_equal(BSWAP_U64(v),
+				 ((uint64_t)IREV(v) << 32) |
+				 IREV(v >> 32));
+
+		/* 64 bit LCG (Knuth MMIX) */
+		v = v * UINT64_C(6364136223846793005) +
+		    UINT64_C(1442695040888963407);
+	}
+
+	/* edge cases */
+	assert_int_equal(BSWAP_U32(0), IREV(0));
+	assert_int_equal(BSWAP_U32(UINT32_MAX), IREV(UINT32_MAX));
+	assert_int_equal((int32_t)BSWAP_U32(INT32_MIN),
+			 (int32_t)IREV(INT32_MIN));
+	assert_int_equal((int32_t)BSWAP_U32(-1), (int32_t)IREV(-1));
+	assert_int_equal(BSWAP_U16(UINT16_MAX), SREV(UINT16_MAX));
+}
+
 int main(int argc, char *argv[])
 {
 	int rc;
@@ -422,6 +583,12 @@ int main(int argc, char *argv[])
 		cmocka_unit_test(torture_push_be_u16),
 		cmocka_unit_test(torture_push_be_u32),
 		cmocka_unit_test(torture_push_be_u64),
+
+		/* BYTE SWAP */
+		cmocka_unit_test(torture_bswap_u16),
+		cmocka_unit_test(torture_bswap_u32),
+		cmocka_unit_test(torture_bswap_u64),
+		cmocka_unit_test(torture_bswap_vs_rev),
 	};
 
 	if (argc == 2) {
