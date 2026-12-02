@@ -551,4 +551,25 @@ enum ndr_err_code messaging_winbind_dump_domain_list_pull(
 	const DATA_BLOB *blob,
 	struct messaging_winbind_dump_domain_list *msg);
 
+enum ndr_err_code messaging_winbind_req_validate_cache_push(
+	TALLOC_CTX *mem_ctx,
+	const struct messaging_winbind_req_validate_cache *msg,
+	DATA_BLOB *blob);
+
+enum ndr_err_code messaging_winbind_req_validate_cache_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_req_validate_cache *msg);
+
+enum ndr_err_code messaging_winbind_validate_cache_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_validate_cache *msg,
+	uint8_t result,
+	DATA_BLOB *blob);
+
+enum ndr_err_code messaging_winbind_validate_cache_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_validate_cache *msg);
+
 #endif /* __LIBRPC_NDR_NDR_MESSAGING_H__ */
