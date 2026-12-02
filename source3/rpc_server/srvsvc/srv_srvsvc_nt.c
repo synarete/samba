@@ -2987,6 +2987,8 @@ static int enum_file_close_fn(struct file_id id,
 
 	if (!NT_STATUS_IS_OK(status)) {
 		state->r->out.result = ntstatus_to_werror(status);
+	} else {
+		state->r->out.result = WERR_OK;
 	}
 
 	return 0;
