@@ -1321,6 +1321,52 @@ out:
 	TALLOC_FREE(frame);
 }
 
+/*
+ * Dump one domain (if "domain" is not NULL) or all domains as text.
+ * Returns NULL on failure.
+ */
+static char *collect_domain_list(TALLOC_CTX *mem_ctx, const char *domain)
+{
+	struct winbindd_domain *dom = NULL;
+	const char *message = NULL;
+	char *s = NULL;
+
+	if (domain != NULL) {
+		DBG_NOTICE("winbind_msg_dump_domain_list for domain: %s\n",
+			   domain);
+
+		message = NDR_PRINT_STRUCT_STRING(
+			mem_ctx,
+			winbindd_domain,
+			find_domain_from_name_noinit(domain));
+		if (message == NULL) {
+			return NULL;
+		}
+		return talloc_strdup(mem_ctx, message);
+	}
+
+	DBG_NOTICE("winbind_msg_dump_domain_list all domains\n");
+
+	s = talloc_strdup(mem_ctx, "");
+	if (s == NULL) {
+		return NULL;
+	}
+
+	for (dom = domain_list(); dom; dom = dom->next) {
+		message = NDR_PRINT_STRUCT_STRING(mem_ctx, winbindd_domain, dom);
+		if (message == NULL) {
+			return NULL;
+		}
+
+		s = talloc_asprintf_append(s, "%s\n", message);
+		if (s == NULL) {
+			return NULL;
+		}
+	}
+
+	return s;
+}
+
 void winbind_msg_dump_domain_list(struct messaging_context *msg_ctx,
 				  void *private_data,
 				  uint32_t msg_type,
@@ -1328,11 +1374,9 @@ void winbind_msg_dump_domain_list(struct messaging_context *msg_ctx,
 				  DATA_BLOB *data)
 {
 	TALLOC_CTX *mem_ctx;
-	const char *message = NULL;
 	const char *domain = NULL;
 	char *s = NULL;
 	NTSTATUS status;
-	struct winbindd_domain *dom = NULL;
 
 	DEBUG(5,("winbind_msg_dump_domain_list received.\n"));
 
@@ -1345,41 +1389,10 @@ void winbind_msg_dump_domain_list(struct messaging_context *msg_ctx,
 		domain = (const char *)data->data;
 	}
 
-	if (domain) {
-
-		DEBUG(5,("winbind_msg_dump_domain_list for domain: %s\n",
-			domain));
-
-		message = NDR_PRINT_STRUCT_STRING(mem_ctx, winbindd_domain,
-						  find_domain_from_name_noinit(domain));
-		if (!message) {
-			TALLOC_FREE(mem_ctx);
-			return;
-		}
-
-		messaging_send_buf(msg_ctx, server_id,
-				   MSG_WINBIND_DUMP_DOMAIN_LIST,
-				   (const uint8_t *)message, strlen(message) + 1);
-
+	s = collect_domain_list(mem_ctx, domain);
+	if (s == NULL) {
 		TALLOC_FREE(mem_ctx);
-
 		return;
-	}
-
-	DEBUG(5,("winbind_msg_dump_domain_list all domains\n"));
-
-	for (dom = domain_list(); dom; dom=dom->next) {
-		message = NDR_PRINT_STRUCT_STRING(mem_ctx, winbindd_domain, dom);
-		if (!message) {
-			TALLOC_FREE(mem_ctx);
-			return;
-		}
-
-		s = talloc_asprintf_append(s, "%s\n", message);
-		if (!s) {
-			TALLOC_FREE(mem_ctx);
-			return;
-		}
 	}
 
 	status = messaging_send_buf(msg_ctx, server_id,
@@ -1391,6 +1404,62 @@ void winbind_msg_dump_domain_list(struct messaging_context *msg_ctx,
 	}
 
 	TALLOC_FREE(mem_ctx);
+}
+
+void winbind_msg_dump_domain_list_v1(struct messaging_context *msg_ctx,
+				     void *private_data,
+				     uint32_t msg_type,
+				     struct server_id server_id,
+				     DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_req_dump_domain_list req = {};
+	struct messaging_winbind_dump_domain_list reply = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code ndr_err;
+	const char *domain = NULL;
+	char *s = NULL;
+	NTSTATUS status;
+
+	ndr_err = messaging_winbind_req_dump_domain_list_pull(frame, data, &req);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Invalid MSG_WINBIND_DUMP_DOMAIN_LIST_V1: %s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	DBG_NOTICE("winbind_msg_dump_domain_list_v1 received.\n");
+
+	/* An empty domain means all domains. */
+	if (req.info.info1.domain[0] != '\0') {
+		domain = req.info.info1.domain;
+	}
+
+	s = collect_domain_list(frame, domain);
+	if (s == NULL) {
+		goto out;
+	}
+
+	ndr_err = messaging_winbind_dump_domain_list_push(frame,
+							  &reply,
+							  s,
+							  &blob);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Failed to push MSG_WINBIND_DUMP_DOMAIN_LIST_V1: "
+			    "%s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	status = messaging_send(msg_ctx,
+				server_id,
+				MSG_WINBIND_DUMP_DOMAIN_LIST_V1,
+				&blob);
+	if (!NT_STATUS_IS_OK(status)) {
+		DBG_ERR("failed to send message: %s\n", nt_errstr(status));
+	}
+out:
+	TALLOC_FREE(frame);
 }
 
 static void account_lockout_policy_handler(struct tevent_context *ctx,
@@ -1851,6 +1920,8 @@ NTSTATUS winbindd_reinit_after_fork(const struct winbindd_child *myself,
 			     MSG_WINBIND_ONLINESTATUS_V1, NULL);
 	messaging_deregister(global_messaging_context(),
 			     MSG_WINBIND_DUMP_DOMAIN_LIST, NULL);
+	messaging_deregister(global_messaging_context(),
+			     MSG_WINBIND_DUMP_DOMAIN_LIST_V1, NULL);
 	messaging_deregister(global_messaging_context(),
 			     MSG_DEBUG, NULL);
 	messaging_deregister(global_messaging_context(),

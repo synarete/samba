@@ -816,6 +816,12 @@ run_messaging_tests()
 		smbcontrol_reply "^PID [0-9:]+: global:(Online|Offline) " \
 		winbindd onlinestatus
 
+	# The winbindd parent replies with a dump of all its domains.
+	run_msg_test "smbcontrol winbindd dump-domain-list" \
+		"MSG_WINBIND_DUMP_DOMAIN_LIST" \
+		smbcontrol_reply "^PID [0-9:]+: " \
+		winbindd dump-domain-list
+
 	# The winbindd parent forwards online/offline to its children, which
 	# in turn tell the parent about the domain state
 	# (MSG_WINBIND_DOMAIN_ONLINE/OFFLINE) and the idmap child about the

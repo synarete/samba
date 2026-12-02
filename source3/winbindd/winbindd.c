@@ -1211,6 +1211,10 @@ static void winbindd_register_handlers(struct messaging_context *msg_ctx,
 	messaging_register(msg_ctx, NULL,
 			   MSG_WINBIND_DUMP_DOMAIN_LIST,
 			   winbind_msg_dump_domain_list);
+	messaging_register(msg_ctx,
+			   NULL,
+			   MSG_WINBIND_DUMP_DOMAIN_LIST_V1,
+			   winbind_msg_dump_domain_list_v1);
 
 	messaging_register(msg_ctx, NULL,
 			   MSG_WINBIND_IP_DROPPED,

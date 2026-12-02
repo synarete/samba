@@ -1535,13 +1535,44 @@ static bool do_winbind_onlinestatus(struct tevent_context *ev_ctx,
 	return num_replies;
 }
 
+static void winbind_dump_domain_list_cb_v1(struct messaging_context *msg,
+					   void *private_data,
+					   uint32_t msg_type,
+					   struct server_id pid,
+					   DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_winbind_dump_domain_list reply = {};
+	struct server_id_buf pidstr;
+	enum ndr_err_code ndr_err;
+
+	ndr_err = messaging_winbind_dump_domain_list_pull(frame, data, &reply);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		fprintf(stderr,
+			"Invalid MSG_WINBIND_DUMP_DOMAIN_LIST from PID %s: "
+			"%s\n",
+			server_id_str_buf(pid, &pidstr),
+			ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	printf("PID %s: %s",
+	       server_id_str_buf(pid, &pidstr),
+	       reply.info.info1.domain_list);
+	num_replies++;
+out:
+	TALLOC_FREE(frame);
+}
+
 static bool do_winbind_dump_domain_list(struct tevent_context *ev_ctx,
 					struct messaging_context *msg_ctx,
 					const struct server_id pid,
 					const int argc, const char **argv)
 {
+	const bool v1 = messaging_use_ndr_v1();
+	const uint32_t reply_type = v1 ? MSG_WINBIND_DUMP_DOMAIN_LIST_V1
+				       : MSG_WINBIND_DUMP_DOMAIN_LIST;
 	const char *domain = NULL;
-	int domain_len = 0;
 
 	if (argc < 1 || argc > 2) {
 		fprintf(stderr, "Usage: smbcontrol <dest> dump-domain-list "
@@ -1551,15 +1582,17 @@ static bool do_winbind_dump_domain_list(struct tevent_context *ev_ctx,
 
 	if (argc == 2) {
 		domain = argv[1];
-		domain_len = strlen(argv[1]) + 1;
 	}
 
-	messaging_register(msg_ctx, NULL, MSG_WINBIND_DUMP_DOMAIN_LIST,
-			   print_pid_string_cb);
+	messaging_register(msg_ctx,
+			   NULL,
+			   reply_type,
+			   v1 ? winbind_dump_domain_list_cb_v1
+			      : print_pid_string_cb);
 
-	if (!send_message(msg_ctx, pid, MSG_WINBIND_DUMP_DOMAIN_LIST,
-			  domain, domain_len))
-	{
+	if (!NT_STATUS_IS_OK(messaging_send_winbind_req_dump_domain_list(
+		    msg_ctx, pid, domain))) {
+		messaging_deregister(msg_ctx, reply_type, NULL);
 		return false;
 	}
 
@@ -1571,7 +1604,7 @@ static bool do_winbind_dump_domain_list(struct tevent_context *ev_ctx,
 		printf("No replies received\n");
 	}
 
-	messaging_deregister(msg_ctx, MSG_WINBIND_DUMP_DOMAIN_LIST, NULL);
+	messaging_deregister(msg_ctx, reply_type, NULL);
 
 	return num_replies;
 }
