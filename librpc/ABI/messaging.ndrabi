@@ -83,6 +83,9 @@ root messaging_winbind_onlinestatus
 root messaging_winbind_dump_domain_list_version_values
 root messaging_winbind_req_dump_domain_list
 root messaging_winbind_dump_domain_list
+root messaging_winbind_validate_cache_version_values
+root messaging_winbind_req_validate_cache
+root messaging_winbind_validate_cache
 root messaging_rec
 root messaging_reclog
 root messaging_smb_notify_rec_changes
@@ -832,6 +835,7 @@ enum messaging_type base(uint32) {
 	0x0405	# MSG_WINBIND_ONLINESTATUS
 	0x1405	# MSG_WINBIND_ONLINESTATUS_V1
 	0x0408	# MSG_WINBIND_VALIDATE_CACHE
+	0x1408	# MSG_WINBIND_VALIDATE_CACHE_V1
 	0x0409	# MSG_WINBIND_DUMP_DOMAIN_LIST
 	0x1409	# MSG_WINBIND_DUMP_DOMAIN_LIST_V1
 	0x040A	# MSG_WINBIND_IP_DROPPED
@@ -1022,8 +1026,32 @@ struct messaging_winbind_req_onlinestatus align(4) {
 	[value(0)] scalar:uint32	# reserved
 }
 
+struct messaging_winbind_req_validate_cache align(4) {
+	[value(MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1)] enum:messaging_winbind_validate_cache_version_values	# version
+	[value(0)] scalar:uint32	# reserved
+}
+
 enum messaging_winbind_state_version_values base(uint32) {
 	0x00000001	# MESSAGING_WINBIND_STATE_VERSION_1
+}
+
+struct messaging_winbind_validate_cache align(4) {
+	[value(MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1)] enum:messaging_winbind_validate_cache_version_values	# version
+	[value(0)] scalar:uint32	# reserved
+	switch(version) union:messaging_winbind_validate_cacheU	# info
+}
+
+union messaging_winbind_validate_cacheU align(1) switch_type(enum:messaging_winbind_validate_cache_version_values) {
+	case(MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1): struct:messaging_winbind_validate_cache_v1	# info1
+	default: EMPTY
+}
+
+struct messaging_winbind_validate_cache_v1 align(1) {
+	scalar:uint8	# result
+}
+
+enum messaging_winbind_validate_cache_version_values base(uint32) {
+	0x00000001	# MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1
 }
 
 struct server_id align(8) {
@@ -1533,6 +1561,23 @@ sample messaging_winbind_dump_domain_list length(27) {
 #	        info                     : union messaging_winbind_dump_domain_listU(case 1)
 #	        info1: struct messaging_winbind_dump_domain_list_v1
 #	            domain_list              : 'string00000001'
+
+sample messaging_winbind_req_validate_cache length(8) {
+	[0000] 01 00 00 00 00 00 00 00
+}
+#	    messaging_winbind_req_validate_cache: struct messaging_winbind_req_validate_cache
+#	        version                  : MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1 (1)
+#	        reserved                 : 0x00000000 (0)
+
+sample messaging_winbind_validate_cache length(13) {
+	[0000] 01 00 00 00 00 00 00 00  01 00 00 00 01
+}
+#	    messaging_winbind_validate_cache: struct messaging_winbind_validate_cache
+#	        version                  : MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1 (1)
+#	        reserved                 : 0x00000000 (0)
+#	        info                     : union messaging_winbind_validate_cacheU(case 1)
+#	        info1: struct messaging_winbind_validate_cache_v1
+#	            result                   : 0x01 (1)
 
 sample messaging_rec length(84) {
 	[0000] 01 02 03 04 02 03 04 05  03 04 05 06 07 08 09 0a

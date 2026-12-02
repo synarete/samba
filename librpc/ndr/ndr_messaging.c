@@ -1969,3 +1969,81 @@ enum ndr_err_code messaging_winbind_dump_domain_list_pull(
 
 	return NDR_ERR_SUCCESS;
 }
+
+enum ndr_err_code messaging_winbind_req_validate_cache_push(
+	TALLOC_CTX *mem_ctx,
+	const struct messaging_winbind_req_validate_cache *msg,
+	DATA_BLOB *blob)
+{
+	return ndr_push_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_push_flags_fn_t)
+			ndr_push_messaging_winbind_req_validate_cache);
+}
+
+enum ndr_err_code messaging_winbind_req_validate_cache_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_req_validate_cache *msg)
+{
+	enum ndr_err_code ndr_err;
+
+	*msg = (struct messaging_winbind_req_validate_cache){0};
+
+	ndr_err = ndr_pull_struct_blob_all(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_pull_flags_fn_t)
+			ndr_pull_messaging_winbind_req_validate_cache);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return ndr_err;
+	}
+
+	if (msg->version != MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1) {
+		return NDR_ERR_VALIDATE;
+	}
+
+	return NDR_ERR_SUCCESS;
+}
+
+enum ndr_err_code messaging_winbind_validate_cache_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_winbind_validate_cache *msg,
+	uint8_t result,
+	DATA_BLOB *blob)
+{
+	msg->info.info1.result = result;
+	return ndr_push_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_push_flags_fn_t)ndr_push_messaging_winbind_validate_cache);
+}
+
+enum ndr_err_code messaging_winbind_validate_cache_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_winbind_validate_cache *msg)
+{
+	enum ndr_err_code ndr_err;
+
+	*msg = (struct messaging_winbind_validate_cache){0};
+
+	ndr_err = ndr_pull_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_pull_flags_fn_t)ndr_pull_messaging_winbind_validate_cache);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return ndr_err;
+	}
+
+	if (msg->version != MESSAGING_WINBIND_VALIDATE_CACHE_VERSION_1) {
+		return NDR_ERR_VALIDATE;
+	}
+
+	return NDR_ERR_SUCCESS;
+}

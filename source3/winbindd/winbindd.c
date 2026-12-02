@@ -254,6 +254,22 @@ static void winbind_msg_validate_cache(struct messaging_context *msg_ctx,
 	DEBUG(10, ("winbindd_msg_validate_cache: got validate-cache "
 		   "message.\n"));
 
+	if (msg_type == MSG_WINBIND_VALIDATE_CACHE_V1) {
+		TALLOC_CTX *frame = talloc_stackframe();
+		struct messaging_winbind_req_validate_cache req = {};
+		enum ndr_err_code ndr_err;
+
+		ndr_err = messaging_winbind_req_validate_cache_pull(
+			frame, data, &req);
+		TALLOC_FREE(frame);
+		if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+			DBG_WARNING("Invalid MSG_WINBIND_VALIDATE_CACHE_V1: "
+				    "%s\n",
+				    ndr_errstr(ndr_err));
+			return;
+		}
+	}
+
 	/*
 	 * call the validation code from a child:
 	 * so we don't block the main winbindd and the validation
@@ -290,6 +306,23 @@ static void winbind_msg_validate_cache(struct messaging_context *msg_ctx,
 
 	ret = (uint8_t)winbindd_validate_cache_nobackup();
 	DEBUG(10, ("winbindd_msg_validata_cache: got return value %d\n", ret));
+	if (msg_type == MSG_WINBIND_VALIDATE_CACHE_V1) {
+		struct messaging_winbind_validate_cache reply = {};
+		DATA_BLOB blob = data_blob_null;
+		enum ndr_err_code ndr_err;
+
+		ndr_err = messaging_winbind_validate_cache_push(
+			talloc_tos(), &reply, ret, &blob);
+		if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+			DBG_WARNING("Failed to push "
+				    "MSG_WINBIND_VALIDATE_CACHE_V1: %s\n",
+				    ndr_errstr(ndr_err));
+			_exit(0);
+		}
+		messaging_send(
+			msg_ctx, server_id, MSG_WINBIND_VALIDATE_CACHE_V1, &blob);
+		_exit(0);
+	}
 	messaging_send_buf(msg_ctx, server_id, MSG_WINBIND_VALIDATE_CACHE, &ret,
 			   (size_t)1);
 	_exit(0);
@@ -1206,6 +1239,10 @@ static void winbindd_register_handlers(struct messaging_context *msg_ctx,
 
 	messaging_register(msg_ctx, NULL,
 			   MSG_WINBIND_VALIDATE_CACHE,
+			   winbind_msg_validate_cache);
+	messaging_register(msg_ctx,
+			   NULL,
+			   MSG_WINBIND_VALIDATE_CACHE_V1,
 			   winbind_msg_validate_cache);
 
 	messaging_register(msg_ctx, NULL,
