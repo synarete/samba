@@ -35,6 +35,11 @@ void send_to_bgqd(struct messaging_context *msg_ctx,
 		  uint32_t msg_type,
 		  const uint8_t *buf,
 		  size_t buflen);
+void send_printer_update_to_bgqd(struct messaging_context *msg_ctx,
+				 const char *sharename,
+				 uint32_t printing_type,
+				 const char *lpq_command,
+				 const char *lprm_command);
 
 struct bq_state;
 struct bq_state *register_printing_bq_handlers(

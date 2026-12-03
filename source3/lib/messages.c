@@ -519,6 +519,14 @@ static bool messaging_payload_check(uint32_t msg_type,
 		*expected = "a struct server_id or a uint8_t";
 		return (len == sizeof(struct server_id)) ||
 		       (len == sizeof(uint8_t));
+	case MSG_PRINTER_UPDATE:
+		/*
+		 * sharename, a little endian uint32_t, lpq_command and
+		 * lprm_command, the strings are nul-terminated.
+		 */
+		*expected = "a packed sharename, uint32_t and two commands";
+		return (len >= 1 + sizeof(uint32_t) + 1 + 1) &&
+		       messaging_iov_is_string(iov, iovlen, len);
 	case MSG_DBWRAP_MODIFIED:
 		*expected = "dbwrap_watch_modified_msg";
 		return (len == DBWRAP_WATCH_MODIFIED_MSG_SIZE);
