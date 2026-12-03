@@ -53,6 +53,7 @@
 #include "auth.h"
 #include "messages.h"
 #include "messages_send.h"
+#include "librpc/ndr/ndr_messaging.h"
 #include "rpc_server/spoolss/srv_spoolss_nt.h"
 #include "util_tdb.h"
 #include "source3/include/client.h"
@@ -1494,6 +1495,8 @@ static void receive_notify2_message_list(struct messaging_context *msg,
 static bool srv_spoolss_drv_upgrade_printer(const char *drivername,
 					    struct messaging_context *msg_ctx)
 {
+	NTSTATUS status;
+	struct server_id my_id = messaging_server_id(msg_ctx);
 	int len = strlen(drivername);
 
 	if (!len)
@@ -1502,11 +1505,8 @@ static bool srv_spoolss_drv_upgrade_printer(const char *drivername,
 	DEBUG(10,("srv_spoolss_drv_upgrade_printer: Sending message about driver upgrade [%s]\n",
 		drivername));
 
-	messaging_send_buf(msg_ctx, messaging_server_id(msg_ctx),
-			   MSG_PRINTER_DRVUPGRADE,
-			   (const uint8_t *)drivername, len+1);
-
-	return true;
+	status = messaging_send_printer_drvupgrade(msg_ctx, my_id, drivername);
+	return NT_STATUS_IS_OK(status);
 }
 
 void srv_spoolss_cleanup(void)
@@ -1527,29 +1527,19 @@ void srv_spoolss_cleanup(void)
  This is now *ONLY* called inside the background lpq updater. JRA.
  **********************************************************************/
 
-void do_drv_upgrade_printer(struct messaging_context *msg,
-			    void *private_data,
-			    uint32_t msg_type,
-			    struct server_id server_id,
-			    DATA_BLOB *data)
+static void do_drv_upgrade_printer_internal(struct messaging_context *msg,
+					    const char *drivername)
 {
 	TALLOC_CTX *tmp_ctx;
 	const struct auth_session_info *session_info = get_session_info_system();
 	struct spoolss_PrinterInfo2 *pinfo2;
 	WERROR result;
-	const char *drivername;
 	int snum;
 	int n_services = lp_numservices();
 	struct dcerpc_binding_handle *b = NULL;
 
 	tmp_ctx = talloc_new(NULL);
 	if (!tmp_ctx) return;
-
-	drivername = talloc_strndup(tmp_ctx, (const char *)data->data, data->length);
-	if (!drivername) {
-		DEBUG(0, ("do_drv_upgrade_printer: Out of memory ?!\n"));
-		goto done;
-	}
 
 	DEBUG(10, ("do_drv_upgrade_printer: "
 		   "Got message for new driver [%s]\n", drivername));
@@ -1606,7 +1596,58 @@ void do_drv_upgrade_printer(struct messaging_context *msg,
 	}
 
 	/* all done */
-done:
+	TALLOC_FREE(tmp_ctx);
+}
+
+void do_drv_upgrade_printer(struct messaging_context *msg,
+			    void *private_data,
+			    uint32_t msg_type,
+			    struct server_id server_id,
+			    DATA_BLOB *data)
+{
+	TALLOC_CTX *tmp_ctx = talloc_new(NULL);
+	const char *drivername = NULL;
+
+	if (tmp_ctx == NULL) {
+		return;
+	}
+
+	drivername = talloc_strndup(tmp_ctx,
+				    (const char *)data->data,
+				    data->length);
+	if (!drivername) {
+		DBG_DEBUG("do_drv_upgrade_printer: Out of memory ?!\n");
+		TALLOC_FREE(tmp_ctx);
+		return;
+	}
+
+	do_drv_upgrade_printer_internal(msg, drivername);
+	TALLOC_FREE(tmp_ctx);
+}
+
+void do_drv_upgrade_printer_v1(struct messaging_context *msg,
+			       void *private_data,
+			       uint32_t msg_type,
+			       struct server_id server_id,
+			       DATA_BLOB *data)
+{
+	TALLOC_CTX *tmp_ctx = talloc_new(NULL);
+	struct messaging_printer_drvupgrade msg_drv = {};
+	enum ndr_err_code ndr_err;
+
+	if (tmp_ctx == NULL) {
+		return;
+	}
+
+	ndr_err = messaging_printer_drvupgrade_pull(tmp_ctx, data, &msg_drv);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_DEBUG("Invalid MSG_PRINTER_DRVUPGRADE_V1: %s\n",
+			  ndr_errstr(ndr_err));
+		TALLOC_FREE(tmp_ctx);
+		return;
+	}
+
+	do_drv_upgrade_printer_internal(msg, msg_drv.info.info1.driver_name);
 	talloc_free(tmp_ctx);
 }
 

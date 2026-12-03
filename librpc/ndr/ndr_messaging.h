@@ -572,4 +572,15 @@ enum ndr_err_code messaging_winbind_validate_cache_pull(
 	const DATA_BLOB *blob,
 	struct messaging_winbind_validate_cache *msg);
 
+enum ndr_err_code messaging_printer_drvupgrade_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_printer_drvupgrade *msg,
+	const char *driver_name,
+	DATA_BLOB *blob);
+
+enum ndr_err_code messaging_printer_drvupgrade_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_printer_drvupgrade *msg);
+
 #endif /* __LIBRPC_NDR_NDR_MESSAGING_H__ */
