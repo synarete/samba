@@ -218,6 +218,8 @@ bool nt_printing_init(struct messaging_context *msg_ctx)
 	 */
 	messaging_register(msg_ctx, NULL, MSG_PRINTER_DRVUPGRADE,
 			forward_drv_upgrade_printer_msg);
+	messaging_register(msg_ctx, NULL, MSG_PRINTER_DRVUPGRADE_V1,
+			forward_drv_upgrade_printer_msg);
 
 	if ( lp_security() == SEC_ADS ) {
 		win_rc = check_published_printers(msg_ctx);

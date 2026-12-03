@@ -6870,6 +6870,145 @@ static void test_ndr_messaging_winbind_validate_cache_bad_version(void **state)
 	talloc_free(mem_ctx);
 }
 
+/* MSG_PRINTER_DRVUPGRADE */
+/*
+	* Wire encoding of messaging_printer_drvupgrade with driver_name = "HP LaserJet 4000":
+	*
+	*   01 00 00 00  - version (MESSAGING_PRINTER_DRVUPGRADE_VERSION_1 = 1, uint32 LE)
+	*   00 00 00 00  - reserved (uint32 LE)
+	*   01 00 00 00  - union discriminant (version repeated inside union, uint32 LE)
+	*   48 50 20 4c  - "HP L" (UTF-8)
+	*   61 73 65 72  - "aser"
+	*   4a 65 74 20  - "Jet "
+	*   34 30 30 30  - "4000"
+	*   00           - "\0"
+	*/
+static const uint8_t printer_drvupgrade_blob[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x48, 0x50, 0x20, 0x4c, /* "HP L" */
+	0x61, 0x73, 0x65, 0x72, /* "aser" */
+	0x4a, 0x65, 0x74, 0x20, /* "Jet " */
+	0x34, 0x30, 0x30, 0x30, /* "4000" */
+	0x00,                   /* "\0" */
+};
+
+/*
+	* Wire encoding of messaging_printer_drvupgrade with driver_name = "Generic PostScript":
+	*
+	*   01 00 00 00  - version
+	*   00 00 00 00  - reserved
+	*   01 00 00 00  - union discriminant
+	*   47 65 6e 65  - "Gene"
+	*   72 69 63 20  - "ric "
+	*   50 6f 73 74  - "Post"
+	*   53 63 72 69  - "Scri"
+	*   70 74 00     - "pt\0"
+	*/
+static const uint8_t printer_drvupgrade_blob_generic[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x47, 0x65, 0x6e, 0x65, /* "Gene" */
+	0x72, 0x69, 0x63, 0x20, /* "ric " */
+	0x50, 0x6f, 0x73, 0x74, /* "Post" */
+	0x53, 0x63, 0x72, 0x69, /* "Scri" */
+	0x70, 0x74, 0x00,       /* "pt\0" */
+};
+
+static void test_ndr_messaging_printer_drvupgrade_pull(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_printer_drvupgrade msg = {};
+	const DATA_BLOB blob = {
+		.data = discard_const_p(uint8_t, printer_drvupgrade_blob),
+		.length = sizeof(printer_drvupgrade_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_printer_drvupgrade_pull(mem_ctx, &blob, &msg);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_PRINTER_DRVUPGRADE_VERSION_1, msg.version);
+	assert_int_equal(0, msg.reserved);
+	assert_string_equal("HP LaserJet 4000", msg.info.info1.driver_name);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_printer_drvupgrade_push(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_printer_drvupgrade msg = {};
+	DATA_BLOB blob = data_blob_null;
+	const DATA_BLOB expected = {
+		.data = discard_const_p(uint8_t, printer_drvupgrade_blob),
+		.length = sizeof(printer_drvupgrade_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_printer_drvupgrade_push(
+		mem_ctx, &msg, "HP LaserJet 4000", &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(expected.length, blob.length);
+	assert_memory_equal(expected.data, blob.data, expected.length);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_printer_drvupgrade_roundtrip(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_printer_drvupgrade orig = {};
+	struct messaging_printer_drvupgrade decoded = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code err;
+
+	err = messaging_printer_drvupgrade_push(
+		mem_ctx, &orig, "Generic PostScript", &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	/* The encoded blob must match the reference vector. */
+	assert_int_equal(sizeof(printer_drvupgrade_blob_generic), blob.length);
+	assert_memory_equal(printer_drvupgrade_blob_generic,
+			    blob.data,
+			    sizeof(printer_drvupgrade_blob_generic));
+
+	err = messaging_printer_drvupgrade_pull(mem_ctx, &blob, &decoded);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_PRINTER_DRVUPGRADE_VERSION_1,
+			 decoded.version);
+	assert_string_equal("Generic PostScript",
+			    decoded.info.info1.driver_name);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_printer_drvupgrade_bad_version(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_printer_drvupgrade msg = {};
+	uint8_t bad_blob[] = {
+		0x02, 0x00, 0x00, 0x00, /* version = 2 (unknown) */
+		0x00, 0x00, 0x00, 0x00, /* reserved */
+		0x02, 0x00, 0x00, 0x00, /* union discriminant */
+		0x74, 0x65, 0x73, 0x74, 0x00, /* "test\0" */
+	};
+	const DATA_BLOB blob = {
+		.data = bad_blob,
+		.length = sizeof(bad_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_printer_drvupgrade_pull(mem_ctx, &blob, &msg);
+	assert_int_not_equal(NDR_ERR_SUCCESS, err);
+
+	talloc_free(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -7163,6 +7302,12 @@ int main(void)
 			test_ndr_messaging_winbind_validate_cache_roundtrip),
 		cmocka_unit_test(
 			test_ndr_messaging_winbind_validate_cache_bad_version),
+		cmocka_unit_test(test_ndr_messaging_printer_drvupgrade_pull),
+		cmocka_unit_test(test_ndr_messaging_printer_drvupgrade_push),
+		cmocka_unit_test(
+			test_ndr_messaging_printer_drvupgrade_roundtrip),
+		cmocka_unit_test(
+			test_ndr_messaging_printer_drvupgrade_bad_version),
 	};
 	if (!isatty(1)) {
 		cmocka_set_message_output(CM_OUTPUT_SUBUNIT);

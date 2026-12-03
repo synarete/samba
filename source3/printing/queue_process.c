@@ -307,6 +307,7 @@ static int bq_state_destructor(struct bq_state *s)
 	TALLOC_FREE(s->sighup_handler);
 	TALLOC_FREE(s->sigchld_handler);
 	messaging_deregister(msg_ctx, MSG_PRINTER_DRVUPGRADE, NULL);
+	messaging_deregister(msg_ctx, MSG_PRINTER_DRVUPGRADE_V1, NULL);
 	messaging_deregister(msg_ctx, MSG_PRINTER_UPDATE, NULL);
 	messaging_deregister(msg_ctx, MSG_SMB_CONF_UPDATED, s);
 	messaging_deregister(msg_ctx, MSG_SMB_CONF_UPDATED_V1, s);
@@ -352,11 +353,19 @@ struct bq_state *register_printing_bq_handlers(
 	if (!NT_STATUS_IS_OK(status)) {
 		goto fail_dereg_printer_update;
 	}
+	status = messaging_register(
+		msg_ctx,
+		NULL,
+		MSG_PRINTER_DRVUPGRADE_V1,
+		do_drv_upgrade_printer_v1);
+	if (!NT_STATUS_IS_OK(status)) {
+		goto fail_dereg_printer_drvupgrade;
+	}
 
 	state->sighup_handler = tevent_add_signal(
 		state->ev, state, SIGHUP, 0, bq_sig_hup_handler, state);
 	if (state->sighup_handler == NULL) {
-		goto fail_dereg_printer_drvupgrade;
+		goto fail_dereg_printer_drvupgrade_v1;
 	}
 	state->sigchld_handler = tevent_add_signal(
 		state->ev, state, SIGCHLD, 0, bq_sig_chld_handler, NULL);
@@ -381,6 +390,8 @@ struct bq_state *register_printing_bq_handlers(
 fail_free_handlers:
 	TALLOC_FREE(state->sighup_handler);
 	TALLOC_FREE(state->sigchld_handler);
+fail_dereg_printer_drvupgrade_v1:
+	messaging_deregister(msg_ctx, MSG_PRINTER_DRVUPGRADE_V1, NULL);
 fail_dereg_printer_drvupgrade:
 	messaging_deregister(msg_ctx, MSG_PRINTER_DRVUPGRADE, NULL);
 fail_dereg_printer_update:

@@ -35,6 +35,11 @@ void do_drv_upgrade_printer(struct messaging_context *msg,
 			    uint32_t msg_type,
 			    struct server_id server_id,
 			    DATA_BLOB *data);
+void do_drv_upgrade_printer_v1(struct messaging_context *msg,
+			       void *private_data,
+			       uint32_t msg_type,
+			       struct server_id server_id,
+			       DATA_BLOB *data);
 void update_monitored_printq_cache(struct messaging_context *msg_ctx);
 
 #endif /* _RPC_SERVER_SPOOLSS_SRV_SPOOLSS_NT_H_ */

@@ -239,4 +239,9 @@ NTSTATUS messaging_send_winbind_req_validate_cache(
 	struct messaging_context *msg_ctx,
 	struct server_id dst);
 
+NTSTATUS messaging_send_printer_drvupgrade(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *driver_name);
+
 #endif /* __SOURCE3_MESSAGES_SEND_H__ */

@@ -841,6 +841,10 @@ run_messaging_tests()
 		"MSG_WINBIND_ONLINE" \
 		smbcontrol_ok winbindd online
 
+	run_msg_test "smbcontrol smbd drvupgrade" \
+		"MSG_PRINTER_DRVUPGRADE" \
+		smbcontrol_ok smbd drvupgrade "testdriver"
+
 	run_test check_no_error_logs \
 		"$STEP: check no messaging errors in logs (level $LEVEL)"
 }
