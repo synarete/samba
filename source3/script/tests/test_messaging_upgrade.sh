@@ -845,6 +845,10 @@ run_messaging_tests()
 		"MSG_PRINTER_DRVUPGRADE" \
 		smbcontrol_ok smbd drvupgrade "testdriver"
 
+	run_msg_test "smbcontrol smbd reload-printers" \
+		"MSG_PRINTER_PCAP" \
+		smbcontrol_ok smbd reload-printers
+
 	run_test check_no_error_logs \
 		"$STEP: check no messaging errors in logs (level $LEVEL)"
 }

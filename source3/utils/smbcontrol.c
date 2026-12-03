@@ -1741,7 +1741,7 @@ static bool do_reload_printers(struct tevent_context *ev_ctx,
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_PRINTER_PCAP, NULL, 0);
+	return NT_STATUS_IS_OK(messaging_send_printer_pcap(msg_ctx, pid));
 }
 
 static void my_make_nmb_name( struct nmb_name *n, const char *name, int type)

@@ -2088,3 +2088,41 @@ enum ndr_err_code messaging_printer_drvupgrade_pull(
 
 	return NDR_ERR_SUCCESS;
 }
+
+enum ndr_err_code messaging_printer_pcap_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_printer_pcap *msg,
+	DATA_BLOB *blob)
+{
+	msg->info.info1 = (struct messaging_printer_pcap_v1){};
+	return ndr_push_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_push_flags_fn_t)ndr_push_messaging_printer_pcap);
+}
+
+enum ndr_err_code messaging_printer_pcap_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_printer_pcap *msg)
+{
+	enum ndr_err_code ndr_err;
+
+	*msg = (struct messaging_printer_pcap){0};
+
+	ndr_err = ndr_pull_struct_blob_all(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_pull_flags_fn_t)ndr_pull_messaging_printer_pcap);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return ndr_err;
+	}
+
+	if (msg->version != MESSAGING_PRINTER_PCAP_VERSION_1) {
+		return NDR_ERR_VALIDATE;
+	}
+
+	return NDR_ERR_SUCCESS;
+}

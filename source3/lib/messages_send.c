@@ -2374,3 +2374,54 @@ NTSTATUS messaging_send_printer_drvupgrade(
 	return messaging_send_printer_drvupgrade_legacy(
 		msg_ctx, dst, driver_name);
 }
+
+/* MSG_PRINTER_PCAP */
+
+static NTSTATUS messaging_send_printer_pcap_v1(struct messaging_context *msg_ctx,
+					       struct server_id dst)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_printer_pcap msg = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code ndr_err;
+	NTSTATUS status;
+
+	ndr_err = messaging_printer_pcap_push(frame, &msg, &blob);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		status = ndr_map_error2ntstatus(ndr_err);
+		goto out;
+	}
+
+	status = messaging_send_one_or_all(msg_ctx,
+					   dst,
+					   MSG_PRINTER_PCAP_V1,
+					   blob.data,
+					   blob.length);
+out:
+	TALLOC_FREE(frame);
+	return status;
+}
+
+static NTSTATUS messaging_send_printer_pcap_legacy(
+	struct messaging_context *msg_ctx,
+	struct server_id dst)
+{
+	return messaging_send_one_or_all(
+		msg_ctx, dst, MSG_PRINTER_PCAP, NULL, 0);
+}
+
+NTSTATUS messaging_send_printer_pcap(struct messaging_context *msg_ctx,
+				     struct server_id dst)
+{
+	if (messaging_use_ndr_v1()) {
+		return messaging_send_printer_pcap_v1(msg_ctx, dst);
+	}
+	return messaging_send_printer_pcap_legacy(msg_ctx, dst);
+}
+
+NTSTATUS messaging_send_all_printer_pcap(struct messaging_context *msg_ctx)
+{
+	/* A zero server_id (pid == 0) selects messaging_send_all() */
+	return messaging_send_printer_pcap(msg_ctx,
+					   (struct server_id){.pid = 0});
+}
