@@ -7136,6 +7136,160 @@ static void test_ndr_messaging_printer_pcap_bad_version(void **state)
 	talloc_free(mem_ctx);
 }
 
+/* MSG_PRINTER_UPDATE */
+/*
+ * Wire encoding of messaging_printer_update with sharename = "lp",
+ * printing_type = 2, lpq_command = "lpq", lprm_command = "lprm":
+ *
+ *   01 00 00 00  - version (MESSAGING_PRINTER_UPDATE_VERSION_1 = 1)
+ *   00 00 00 00  - reserved
+ *   01 00 00 00  - union discriminant
+ *   6c 70 00     - "lp\0" (sharename)
+ *   00           - padding to align the following uint32
+ *   02 00 00 00  - printing_type (uint32 LE)
+ *   6c 70 71 00  - "lpq\0" (lpq_command)
+ *   6c 70 72 6d  - "lprm"
+ *   00           - "\0" (lprm_command)
+ */
+static const uint8_t printer_update_blob[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x6c, 0x70, 0x00,       /* "lp\0" */
+	0x00,                   /* padding */
+	0x02, 0x00, 0x00, 0x00, /* printing_type */
+	0x6c, 0x70, 0x71, 0x00, /* "lpq\0" */
+	0x6c, 0x70, 0x72, 0x6d, /* "lprm" */
+	0x00,                   /* "\0" */
+};
+
+/*
+ * Wire encoding of messaging_printer_update with sharename = "print1",
+ * printing_type = 3, lpq_command = "lpq %p", lprm_command = "lprm %j":
+ *
+ *   01 00 00 00  - version
+ *   00 00 00 00  - reserved
+ *   01 00 00 00  - union discriminant
+ *   70 72 69 6e  - "prin"
+ *   74 31 00     - "t1\0" (sharename)
+ *   00           - padding to align the following uint32
+ *   03 00 00 00  - printing_type (uint32 LE)
+ *   6c 70 71 20  - "lpq "
+ *   25 70 00     - "%p\0" (lpq_command)
+ *   6c 70 72 6d  - "lprm"
+ *   20 25 6a 00  - " %j\0" (lprm_command)
+ */
+static const uint8_t printer_update_blob_print1[] = {
+	0x01, 0x00, 0x00, 0x00, /* version */
+	0x00, 0x00, 0x00, 0x00, /* reserved */
+	0x01, 0x00, 0x00, 0x00, /* union discriminant */
+	0x70, 0x72, 0x69, 0x6e, /* "prin" */
+	0x74, 0x31, 0x00,       /* "t1\0" */
+	0x00,                   /* padding */
+	0x03, 0x00, 0x00, 0x00, /* printing_type */
+	0x6c, 0x70, 0x71, 0x20, /* "lpq " */
+	0x25, 0x70, 0x00,       /* "%p\0" */
+	0x6c, 0x70, 0x72, 0x6d, /* "lprm" */
+	0x20, 0x25, 0x6a, 0x00, /* " %j\0" */
+};
+
+static void test_ndr_messaging_printer_update_pull(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_printer_update msg = {};
+	const DATA_BLOB blob = {
+		.data = discard_const_p(uint8_t, printer_update_blob),
+		.length = sizeof(printer_update_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_printer_update_pull(mem_ctx, &blob, &msg);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_PRINTER_UPDATE_VERSION_1, msg.version);
+	assert_int_equal(0, msg.reserved);
+	assert_string_equal("lp", msg.info.info1.sharename);
+	assert_int_equal(2, msg.info.info1.printing_type);
+	assert_string_equal("lpq", msg.info.info1.lpq_command);
+	assert_string_equal("lprm", msg.info.info1.lprm_command);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_printer_update_push(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_printer_update msg = {};
+	DATA_BLOB blob = data_blob_null;
+	const DATA_BLOB expected = {
+		.data = discard_const_p(uint8_t, printer_update_blob),
+		.length = sizeof(printer_update_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_printer_update_push(
+		mem_ctx, &msg, "lp", 2, "lpq", "lprm", &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(expected.length, blob.length);
+	assert_memory_equal(expected.data, blob.data, expected.length);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_printer_update_roundtrip(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_printer_update orig = {};
+	struct messaging_printer_update decoded = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code err;
+
+	err = messaging_printer_update_push(
+		mem_ctx, &orig, "print1", 3, "lpq %p", "lprm %j", &blob);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	/* The encoded blob must match the reference vector. */
+	assert_int_equal(sizeof(printer_update_blob_print1), blob.length);
+	assert_memory_equal(printer_update_blob_print1,
+			    blob.data,
+			    sizeof(printer_update_blob_print1));
+
+	err = messaging_printer_update_pull(mem_ctx, &blob, &decoded);
+	assert_int_equal(NDR_ERR_SUCCESS, err);
+
+	assert_int_equal(MESSAGING_PRINTER_UPDATE_VERSION_1, decoded.version);
+	assert_int_equal(0, decoded.reserved);
+	assert_string_equal("print1", decoded.info.info1.sharename);
+	assert_int_equal(3, decoded.info.info1.printing_type);
+	assert_string_equal("lpq %p", decoded.info.info1.lpq_command);
+	assert_string_equal("lprm %j", decoded.info.info1.lprm_command);
+
+	talloc_free(mem_ctx);
+}
+
+static void test_ndr_messaging_printer_update_bad_version(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct messaging_printer_update msg = {};
+	uint8_t bad_blob[] = {
+		0x02, 0x00, 0x00, 0x00, /* version = 2 (unknown) */
+		0x00, 0x00, 0x00, 0x00, /* reserved */
+		0x02, 0x00, 0x00, 0x00, /* union discriminant */
+		0x6c, 0x70, 0x00,       /* "lp\0" */
+	};
+	const DATA_BLOB blob = {
+		.data = bad_blob,
+		.length = sizeof(bad_blob),
+	};
+	enum ndr_err_code err;
+
+	err = messaging_printer_update_pull(mem_ctx, &blob, &msg);
+	assert_int_not_equal(NDR_ERR_SUCCESS, err);
+
+	talloc_free(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -7439,6 +7593,10 @@ int main(void)
 		cmocka_unit_test(test_ndr_messaging_printer_pcap_push),
 		cmocka_unit_test(test_ndr_messaging_printer_pcap_roundtrip),
 		cmocka_unit_test(test_ndr_messaging_printer_pcap_bad_version),
+		cmocka_unit_test(test_ndr_messaging_printer_update_pull),
+		cmocka_unit_test(test_ndr_messaging_printer_update_push),
+		cmocka_unit_test(test_ndr_messaging_printer_update_roundtrip),
+		cmocka_unit_test(test_ndr_messaging_printer_update_bad_version),
 	};
 	if (!isatty(1)) {
 		cmocka_set_message_output(CM_OUTPUT_SUBUNIT);

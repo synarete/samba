@@ -35,6 +35,7 @@
 #include "smbd/smbd.h"
 #include "auth.h"
 #include "messages.h"
+#include "librpc/ndr/ndr_messaging.h"
 #include "util_tdb.h"
 #include "lib/param/loadparm.h"
 #include "lib/util/sys_rw_data.h"
@@ -1595,6 +1596,18 @@ static void print_queue_update_with_lock( struct tevent_context *ev,
 	release_print_db(pdb);
 }
 
+static void print_queue_receive_internal(struct messaging_context *msg,
+					 const char *sharename,
+					 int printing_type,
+					 const char *lpqcommand,
+					 const char *lprmcommand)
+{
+	print_queue_update_with_lock(global_event_context(), msg, sharename,
+		get_printer_fns_from_type((enum printing_types)printing_type),
+		discard_const_p(char, lpqcommand),
+		discard_const_p(char, lprmcommand));
+}
+
 /****************************************************************************
 this is the receive function of the background lpq updater
 ****************************************************************************/
@@ -1622,13 +1635,38 @@ void print_queue_receive(struct messaging_context *msg,
 		return;
 	}
 
-	print_queue_update_with_lock(global_event_context(), msg, sharename,
-		get_printer_fns_from_type((enum printing_types)printing_type),
-		lpqcommand, lprmcommand );
+	print_queue_receive_internal(
+		msg, sharename, printing_type, lpqcommand, lprmcommand);
 
 	SAFE_FREE(lpqcommand);
 	SAFE_FREE(lprmcommand);
 	return;
+}
+
+void print_queue_receive_v1(struct messaging_context *msg,
+			    void *private_data,
+			    uint32_t msg_type,
+			    struct server_id server_id,
+			    DATA_BLOB *data)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_printer_update m = {};
+	enum ndr_err_code ndr_err;
+
+	ndr_err = messaging_printer_update_pull(frame, data, &m);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		DBG_WARNING("Invalid MSG_PRINTER_UPDATE_V1: %s\n",
+			    ndr_errstr(ndr_err));
+		goto out;
+	}
+
+	print_queue_receive_internal(msg,
+				     m.info.info1.sharename,
+				     m.info.info1.printing_type,
+				     m.info.info1.lpq_command,
+				     m.info.info1.lprm_command);
+out:
+	TALLOC_FREE(frame);
 }
 
 /****************************************************************************
@@ -1641,9 +1679,6 @@ static void print_queue_update(struct messaging_context *msg_ctx,
 	fstring sharename;
 	char *lpqcommand = NULL;
 	char *lprmcommand = NULL;
-	uint8_t *buffer = NULL;
-	size_t len = 0;
-	size_t newlen;
 	struct tdb_print_db *pdb;
 	int type;
 	struct printif *current_printif;
@@ -1712,25 +1747,6 @@ static void print_queue_update(struct messaging_context *msg_ctx,
 
 	type = lp_printing(snum);
 
-	/* get the length */
-
-	len = tdb_pack( NULL, 0, "fdPP",
-		sharename,
-		type,
-		lpqcommand,
-		lprmcommand );
-
-	buffer = SMB_XMALLOC_ARRAY( uint8_t, len );
-
-	/* now pack the buffer */
-	newlen = tdb_pack( buffer, len, "fdPP",
-		sharename,
-		type,
-		lpqcommand,
-		lprmcommand );
-
-	SMB_ASSERT( newlen == len );
-
 	DEBUG(10,("print_queue_update: Sending message -> printer = %s, "
 		"type = %d, lpq command = [%s] lprm command = [%s]\n",
 		sharename, type, lpqcommand, lprmcommand ));
@@ -1741,7 +1757,6 @@ static void print_queue_update(struct messaging_context *msg_ctx,
 
 	pdb = get_print_db_byname(sharename);
 	if (!pdb) {
-		SAFE_FREE(buffer);
 		return;
 	}
 
@@ -1756,9 +1771,8 @@ static void print_queue_update(struct messaging_context *msg_ctx,
 
 	/* finally send the message */
 
-	send_to_bgqd(msg_ctx, MSG_PRINTER_UPDATE, (uint8_t *)buffer, len);
-
-	SAFE_FREE( buffer );
+	send_printer_update_to_bgqd(
+		msg_ctx, sharename, type, lpqcommand, lprmcommand);
 
 	return;
 }

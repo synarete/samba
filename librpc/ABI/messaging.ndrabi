@@ -90,6 +90,8 @@ root messaging_printer_drvupgrade_version_values
 root messaging_printer_drvupgrade
 root messaging_printer_pcap_version_values
 root messaging_printer_pcap
+root messaging_printer_update_version_values
+root messaging_printer_update
 root messaging_rec
 root messaging_reclog
 root messaging_smb_notify_rec_changes
@@ -302,6 +304,28 @@ struct messaging_printer_pcap_v1 align(1) {
 
 enum messaging_printer_pcap_version_values base(uint32) {
 	0x00000001	# MESSAGING_PRINTER_PCAP_VERSION_1
+}
+
+struct messaging_printer_update align(4) {
+	[value(MESSAGING_PRINTER_UPDATE_VERSION_1)] enum:messaging_printer_update_version_values	# version
+	[value(0)] scalar:uint32	# reserved
+	switch(version) union:messaging_printer_updateU	# info
+}
+
+union messaging_printer_updateU align(4) switch_type(enum:messaging_printer_update_version_values) {
+	case(MESSAGING_PRINTER_UPDATE_VERSION_1): struct:messaging_printer_update_v1	# info1
+	default: EMPTY
+}
+
+struct messaging_printer_update_v1 align(4) {
+	[flag(LIBNDR_FLAG_STR_UTF8|LIBNDR_FLAG_STR_NULLTERM)] scalar:string	# sharename
+	scalar:uint32	# printing_type
+	[flag(LIBNDR_FLAG_STR_UTF8|LIBNDR_FLAG_STR_NULLTERM)] scalar:string	# lpq_command
+	[flag(LIBNDR_FLAG_STR_UTF8|LIBNDR_FLAG_STR_NULLTERM)] scalar:string	# lprm_command
+}
+
+enum messaging_printer_update_version_values base(uint32) {
+	0x00000001	# MESSAGING_PRINTER_UPDATE_VERSION_1
 }
 
 struct messaging_profile align(4) {
@@ -825,6 +849,7 @@ enum messaging_type base(uint32) {
 	0x0203	# MSG_PRINTER_DRVUPGRADE
 	0x1203	# MSG_PRINTER_DRVUPGRADE_V1
 	0x0205	# MSG_PRINTER_UPDATE
+	0x1205	# MSG_PRINTER_UPDATE_V1
 	0x0207	# MSG_PRINTER_PCAP
 	0x1207	# MSG_PRINTER_PCAP_V1
 	0x0302	# MSG_SMB_FORCE_TDIS
@@ -1641,6 +1666,22 @@ sample messaging_printer_pcap length(12) {
 #	        reserved                 : 0x00000000 (0)
 #	        info                     : union messaging_printer_pcapU(case 1)
 #	        info1: struct messaging_printer_pcap_v1
+
+sample messaging_printer_update length(62) {
+	[0000] 01 00 00 00 00 00 00 00  01 00 00 00 73 74 72 69
+	[0010] 6e 67 30 30 30 30 30 30  30 31 00 00 02 03 04 05
+	[0020] 73 74 72 69 6e 67 30 30  30 30 30 30 30 33 00 73
+	[0030] 74 72 69 6e 67 30 30 30  30 30 30 30 34 00
+}
+#	    messaging_printer_update: struct messaging_printer_update
+#	        version                  : MESSAGING_PRINTER_UPDATE_VERSION_1 (1)
+#	        reserved                 : 0x00000000 (0)
+#	        info                     : union messaging_printer_updateU(case 1)
+#	        info1: struct messaging_printer_update_v1
+#	            sharename                : 'string00000001'
+#	            printing_type            : 0x05040302 (84148994)
+#	            lpq_command              : 'string00000003'
+#	            lprm_command             : 'string00000004'
 
 sample messaging_rec length(84) {
 	[0000] 01 02 03 04 02 03 04 05  03 04 05 06 07 08 09 0a

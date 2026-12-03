@@ -259,4 +259,9 @@ void print_queue_receive(struct messaging_context *msg,
 			 uint32_t msg_type,
 			 struct server_id server_id,
 			 DATA_BLOB *data);
+void print_queue_receive_v1(struct messaging_context *msg,
+			    void *private_data,
+			    uint32_t msg_type,
+			    struct server_id server_id,
+			    DATA_BLOB *data);
 #endif /* PRINTING_H_ */

@@ -95,6 +95,7 @@ interface messaging
 		MSG_PRINTER_DRVUPGRADE_V1	= 0x1203,
 		/* MSG_PRINTERDATA_INIT_RESET	= 0x0204,  Obsoleted */
 		MSG_PRINTER_UPDATE		= 0x0205,
+		MSG_PRINTER_UPDATE_V1		= 0x1205,
 		/* MSG_PRINTER_MOD		= 0x0206,  Obsoleted */
 		MSG_PRINTER_PCAP		= 0x0207,
 		MSG_PRINTER_PCAP_V1		= 0x1207,
@@ -1087,6 +1088,29 @@ interface messaging
 		[value(0)] uint32                                 reserved;
 		[switch_is(version)] messaging_printer_pcapU info;
 	} messaging_printer_pcap;
+
+	/* MSG_PRINTER_UPDATE */
+	typedef [public, v1_enum] enum {
+		MESSAGING_PRINTER_UPDATE_VERSION_1 = 0x00000001
+	} messaging_printer_update_version_values;
+
+	typedef struct {
+		utf8string sharename;
+		uint32 printing_type;
+		utf8string lpq_command;
+		utf8string lprm_command;
+	} messaging_printer_update_v1;
+
+	typedef [switch_type(messaging_printer_update_version_values)] union {
+		[case(MESSAGING_PRINTER_UPDATE_VERSION_1)] messaging_printer_update_v1 info1;
+		[default] ;
+	} messaging_printer_updateU;
+
+	typedef [public] struct {
+		[value(MESSAGING_PRINTER_UPDATE_VERSION_1)] messaging_printer_update_version_values version;
+		[value(0)] uint32                                  reserved;
+		[switch_is(version)] messaging_printer_updateU info;
+	} messaging_printer_update;
 
 	/* messaging struct sent across the sockets and stored in the tdb */
 

@@ -2425,3 +2425,105 @@ NTSTATUS messaging_send_all_printer_pcap(struct messaging_context *msg_ctx)
 	return messaging_send_printer_pcap(msg_ctx,
 					   (struct server_id){.pid = 0});
 }
+
+/* MSG_PRINTER_UPDATE */
+
+static NTSTATUS messaging_send_printer_update_v1(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *sharename,
+	uint32_t printing_type,
+	const char *lpq_command,
+	const char *lprm_command)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_printer_update msg = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code ndr_err;
+	NTSTATUS status;
+
+	ndr_err = messaging_printer_update_push(frame,
+						&msg,
+						sharename,
+						printing_type,
+						lpq_command,
+						lprm_command,
+						&blob);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		status = ndr_map_error2ntstatus(ndr_err);
+		goto out;
+	}
+
+	status = messaging_send_one_or_all(msg_ctx,
+					   dst,
+					   MSG_PRINTER_UPDATE_V1,
+					   blob.data,
+					   blob.length);
+out:
+	TALLOC_FREE(frame);
+	return status;
+}
+
+static NTSTATUS messaging_send_printer_update_legacy(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *sharename,
+	uint32_t printing_type,
+	const char *lpq_command,
+	const char *lprm_command)
+{
+	/*
+	 * The legacy payload is what tdb_pack(..., "fdPP", ...) produced:
+	 * sharename, printing_type (uint32 LE), lpq_command and lprm_command,
+	 * each string including its terminating nul.
+	 */
+	size_t sharename_len = strlen(sharename) + 1;
+	size_t lpq_len = strlen(lpq_command) + 1;
+	size_t lprm_len = strlen(lprm_command) + 1;
+	size_t len = sharename_len + sizeof(uint32_t) + lpq_len + lprm_len;
+	uint8_t *buf = NULL;
+	uint8_t *p = NULL;
+	NTSTATUS status;
+
+	buf = talloc_array(NULL, uint8_t, len);
+	if (buf == NULL) {
+		return NT_STATUS_NO_MEMORY;
+	}
+
+	p = buf;
+	memcpy(p, sharename, sharename_len);
+	p += sharename_len;
+	SIVAL(p, 0, printing_type);
+	p += sizeof(uint32_t);
+	memcpy(p, lpq_command, lpq_len);
+	p += lpq_len;
+	memcpy(p, lprm_command, lprm_len);
+
+	status = messaging_send_one_or_all(
+		msg_ctx, dst, MSG_PRINTER_UPDATE, buf, len);
+	TALLOC_FREE(buf);
+	return status;
+}
+
+NTSTATUS messaging_send_printer_update(struct messaging_context *msg_ctx,
+				       struct server_id dst,
+				       const char *sharename,
+				       uint32_t printing_type,
+				       const char *lpq_command,
+				       const char *lprm_command)
+{
+	if (messaging_use_ndr_v1()) {
+		return messaging_send_printer_update_v1(msg_ctx,
+							dst,
+							sharename,
+							printing_type,
+							lpq_command,
+							lprm_command);
+	}
+	return messaging_send_printer_update_legacy(msg_ctx,
+						    dst,
+						    sharename,
+						    printing_type,
+						    lpq_command,
+						    lprm_command);
+}

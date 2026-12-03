@@ -593,4 +593,18 @@ enum ndr_err_code messaging_printer_pcap_pull(
 	const DATA_BLOB *blob,
 	struct messaging_printer_pcap *msg);
 
+enum ndr_err_code messaging_printer_update_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_printer_update *msg,
+	const char *sharename,
+	uint32_t printing_type,
+	const char *lpq_command,
+	const char *lprm_command,
+	DATA_BLOB *blob);
+
+enum ndr_err_code messaging_printer_update_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_printer_update *msg);
+
 #endif /* __LIBRPC_NDR_NDR_MESSAGING_H__ */

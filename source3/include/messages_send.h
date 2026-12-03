@@ -249,4 +249,11 @@ NTSTATUS messaging_send_printer_pcap(struct messaging_context *msg_ctx,
 
 NTSTATUS messaging_send_all_printer_pcap(struct messaging_context *msg_ctx);
 
+NTSTATUS messaging_send_printer_update(struct messaging_context *msg_ctx,
+				       struct server_id dst,
+				       const char *sharename,
+				       uint32_t printing_type,
+				       const char *lpq_command,
+				       const char *lprm_command);
+
 #endif /* __SOURCE3_MESSAGES_SEND_H__ */

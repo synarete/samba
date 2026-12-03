@@ -310,6 +310,7 @@ static int bq_state_destructor(struct bq_state *s)
 	messaging_deregister(msg_ctx, MSG_PRINTER_DRVUPGRADE, NULL);
 	messaging_deregister(msg_ctx, MSG_PRINTER_DRVUPGRADE_V1, NULL);
 	messaging_deregister(msg_ctx, MSG_PRINTER_UPDATE, NULL);
+	messaging_deregister(msg_ctx, MSG_PRINTER_UPDATE_V1, NULL);
 	messaging_deregister(msg_ctx, MSG_SMB_CONF_UPDATED, s);
 	messaging_deregister(msg_ctx, MSG_SMB_CONF_UPDATED_V1, s);
 	return 0;
@@ -349,10 +350,17 @@ struct bq_state *register_printing_bq_handlers(
 	if (!NT_STATUS_IS_OK(status)) {
 		goto fail_dereg_smb_conf_updated_v1;
 	}
+	status = messaging_register(msg_ctx,
+				    NULL,
+				    MSG_PRINTER_UPDATE_V1,
+				    print_queue_receive_v1);
+	if (!NT_STATUS_IS_OK(status)) {
+		goto fail_dereg_printer_update;
+	}
 	status = messaging_register(
 		msg_ctx, NULL, MSG_PRINTER_DRVUPGRADE, do_drv_upgrade_printer);
 	if (!NT_STATUS_IS_OK(status)) {
-		goto fail_dereg_printer_update;
+		goto fail_dereg_printer_update_v1;
 	}
 	status = messaging_register(
 		msg_ctx,
@@ -395,6 +403,8 @@ fail_dereg_printer_drvupgrade_v1:
 	messaging_deregister(msg_ctx, MSG_PRINTER_DRVUPGRADE_V1, NULL);
 fail_dereg_printer_drvupgrade:
 	messaging_deregister(msg_ctx, MSG_PRINTER_DRVUPGRADE, NULL);
+fail_dereg_printer_update_v1:
+	messaging_deregister(msg_ctx, MSG_PRINTER_UPDATE_V1, NULL);
 fail_dereg_printer_update:
 	messaging_deregister(msg_ctx, MSG_PRINTER_UPDATE, NULL);
 fail_dereg_smb_conf_updated_v1:
@@ -509,4 +519,23 @@ void send_to_bgqd(struct messaging_context *msg_ctx,
 	}
 	messaging_send_buf(
 		msg_ctx, pid_to_procid(bgqd), msg_type, buf, buflen);
+}
+
+void send_printer_update_to_bgqd(struct messaging_context *msg_ctx,
+				 const char *sharename,
+				 uint32_t printing_type,
+				 const char *lpq_command,
+				 const char *lprm_command)
+{
+	pid_t bgqd = pidfile_pid(lp_pid_directory(), "samba-bgqd");
+
+	if (bgqd == -1) {
+		return;
+	}
+	messaging_send_printer_update(msg_ctx,
+				      pid_to_procid(bgqd),
+				      sharename,
+				      printing_type,
+				      lpq_command,
+				      lprm_command);
 }
