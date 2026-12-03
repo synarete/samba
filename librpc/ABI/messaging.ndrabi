@@ -88,6 +88,8 @@ root messaging_winbind_req_validate_cache
 root messaging_winbind_validate_cache
 root messaging_printer_drvupgrade_version_values
 root messaging_printer_drvupgrade
+root messaging_printer_pcap_version_values
+root messaging_printer_pcap
 root messaging_rec
 root messaging_reclog
 root messaging_smb_notify_rec_changes
@@ -282,6 +284,24 @@ struct messaging_printer_drvupgrade_v1 align(4) {
 
 enum messaging_printer_drvupgrade_version_values base(uint32) {
 	0x00000001	# MESSAGING_PRINTER_DRVUPGRADE_VERSION_1
+}
+
+struct messaging_printer_pcap align(4) {
+	[value(MESSAGING_PRINTER_PCAP_VERSION_1)] enum:messaging_printer_pcap_version_values	# version
+	[value(0)] scalar:uint32	# reserved
+	switch(version) union:messaging_printer_pcapU	# info
+}
+
+union messaging_printer_pcapU align(1) switch_type(enum:messaging_printer_pcap_version_values) {
+	case(MESSAGING_PRINTER_PCAP_VERSION_1): struct:messaging_printer_pcap_v1	# info1
+	default: EMPTY
+}
+
+struct messaging_printer_pcap_v1 align(1) {
+}
+
+enum messaging_printer_pcap_version_values base(uint32) {
+	0x00000001	# MESSAGING_PRINTER_PCAP_VERSION_1
 }
 
 struct messaging_profile align(4) {
@@ -806,6 +826,7 @@ enum messaging_type base(uint32) {
 	0x1203	# MSG_PRINTER_DRVUPGRADE_V1
 	0x0205	# MSG_PRINTER_UPDATE
 	0x0207	# MSG_PRINTER_PCAP
+	0x1207	# MSG_PRINTER_PCAP_V1
 	0x0302	# MSG_SMB_FORCE_TDIS
 	0x1302	# MSG_SMB_FORCE_TDIS_V1
 	0x0306	# MSG_SMB_BREAK_REQUEST
@@ -1611,6 +1632,15 @@ sample messaging_printer_drvupgrade length(27) {
 #	        info                     : union messaging_printer_drvupgradeU(case 1)
 #	        info1: struct messaging_printer_drvupgrade_v1
 #	            driver_name              : 'string00000001'
+
+sample messaging_printer_pcap length(12) {
+	[0000] 01 00 00 00 00 00 00 00  01 00 00 00
+}
+#	    messaging_printer_pcap: struct messaging_printer_pcap
+#	        version                  : MESSAGING_PRINTER_PCAP_VERSION_1 (1)
+#	        reserved                 : 0x00000000 (0)
+#	        info                     : union messaging_printer_pcapU(case 1)
+#	        info1: struct messaging_printer_pcap_v1
 
 sample messaging_rec length(84) {
 	[0000] 01 02 03 04 02 03 04 05  03 04 05 06 07 08 09 0a

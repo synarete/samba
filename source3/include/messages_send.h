@@ -244,4 +244,9 @@ NTSTATUS messaging_send_printer_drvupgrade(
 	struct server_id dst,
 	const char *driver_name);
 
+NTSTATUS messaging_send_printer_pcap(struct messaging_context *msg_ctx,
+				     struct server_id dst);
+
+NTSTATUS messaging_send_all_printer_pcap(struct messaging_context *msg_ctx);
+
 #endif /* __SOURCE3_MESSAGES_SEND_H__ */
