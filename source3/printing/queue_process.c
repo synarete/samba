@@ -25,6 +25,7 @@
 #include <spawn.h>
 #include "smbd/globals.h"
 #include "include/messages.h"
+#include "messages_send.h"
 #include "lib/util/util_process.h"
 #include "lib/util/sys_rw.h"
 #include "printing.h"
@@ -152,7 +153,7 @@ static void reload_pcap_change_notify(struct tevent_context *ev,
 	 */
 	delete_and_reload_printers_full(ev, msg_ctx);
 
-	messaging_send_all(msg_ctx, MSG_PRINTER_PCAP, NULL, 0);
+	messaging_send_all_printer_pcap(msg_ctx);
 }
 
 struct bq_state {

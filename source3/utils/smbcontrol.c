@@ -1791,12 +1791,15 @@ static bool do_reload_printers(struct tevent_context *ev_ctx,
 			       const struct server_id pid,
 			       const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 1) {
 		fprintf(stderr, "Usage: smbcontrol <dest> reload-printers\n");
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_PRINTER_PCAP, NULL, 0);
+	status = messaging_send_printer_pcap(msg_ctx, pid);
+	return NT_STATUS_IS_OK(status);
 }
 
 static void my_make_nmb_name( struct nmb_name *n, const char *name, int type)
