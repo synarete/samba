@@ -2047,3 +2047,44 @@ enum ndr_err_code messaging_winbind_validate_cache_pull(
 
 	return NDR_ERR_SUCCESS;
 }
+
+enum ndr_err_code messaging_printer_drvupgrade_push(
+	TALLOC_CTX *mem_ctx,
+	struct messaging_printer_drvupgrade *msg,
+	const char *driver_name,
+	DATA_BLOB *blob)
+{
+	msg->info.info1.driver_name = driver_name;
+	return ndr_push_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_push_flags_fn_t)
+			ndr_push_messaging_printer_drvupgrade);
+}
+
+enum ndr_err_code messaging_printer_drvupgrade_pull(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *blob,
+	struct messaging_printer_drvupgrade *msg)
+{
+	enum ndr_err_code ndr_err;
+
+	*msg = (struct messaging_printer_drvupgrade){0};
+
+	ndr_err = ndr_pull_struct_blob(
+		blob,
+		mem_ctx,
+		msg,
+		(ndr_pull_flags_fn_t)
+			ndr_pull_messaging_printer_drvupgrade);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return ndr_err;
+	}
+
+	if (msg->version != MESSAGING_PRINTER_DRVUPGRADE_VERSION_1) {
+		return NDR_ERR_VALIDATE;
+	}
+
+	return NDR_ERR_SUCCESS;
+}

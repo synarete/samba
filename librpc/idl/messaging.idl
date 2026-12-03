@@ -92,6 +92,7 @@ interface messaging
 		/* MSG_PRINTER_NOTIFY		= 0x2001,  Obsoleted */
 		MSG_PRINTER_NOTIFY2		= 0x0202,
 		MSG_PRINTER_DRVUPGRADE		= 0x0203,
+		MSG_PRINTER_DRVUPGRADE_V1	= 0x1203,
 		/* MSG_PRINTERDATA_INIT_RESET	= 0x0204,  Obsoleted */
 		MSG_PRINTER_UPDATE		= 0x0205,
 		/* MSG_PRINTER_MOD		= 0x0206,  Obsoleted */
@@ -1046,6 +1047,26 @@ interface messaging
 		[value(0)] uint32                                       reserved;
 		[switch_is(version)] messaging_winbind_validate_cacheU info;
 	} messaging_winbind_validate_cache;
+
+	/* MSG_PRINTER_DRVUPGRADE */
+	typedef [public, v1_enum] enum {
+		MESSAGING_PRINTER_DRVUPGRADE_VERSION_1 = 0x00000001
+	} messaging_printer_drvupgrade_version_values;
+
+	typedef struct {
+		utf8string driver_name;
+	} messaging_printer_drvupgrade_v1;
+
+	typedef [switch_type(messaging_printer_drvupgrade_version_values)] union {
+		[case(MESSAGING_PRINTER_DRVUPGRADE_VERSION_1)] messaging_printer_drvupgrade_v1 info1;
+		[default] ;
+	} messaging_printer_drvupgradeU;
+
+	typedef [public] struct {
+		[value(MESSAGING_PRINTER_DRVUPGRADE_VERSION_1)] messaging_printer_drvupgrade_version_values version;
+		[value(0)] uint32                                       reserved;
+		[switch_is(version)] messaging_printer_drvupgradeU info;
+	} messaging_printer_drvupgrade;
 
 	/* messaging struct sent across the sockets and stored in the tdb */
 

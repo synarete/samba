@@ -1353,14 +1353,16 @@ static bool do_drvupgrade(struct tevent_context *ev_ctx,
 			  const struct server_id pid,
 			  const int argc, const char **argv)
 {
+	NTSTATUS status;
+
 	if (argc != 2) {
 		fprintf(stderr, "Usage: smbcontrol <dest> drvupgrade "
 			"<driver-name>\n");
 		return False;
 	}
 
-	return send_message(msg_ctx, pid, MSG_PRINTER_DRVUPGRADE, argv[1],
-			    strlen(argv[1]) + 1);
+	status = messaging_send_printer_drvupgrade(msg_ctx, pid, argv[1]);
+	return NT_STATUS_IS_OK(status);
 }
 
 static bool do_winbind_online(struct tevent_context *ev_ctx,

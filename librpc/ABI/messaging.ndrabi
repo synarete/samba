@@ -86,6 +86,8 @@ root messaging_winbind_dump_domain_list
 root messaging_winbind_validate_cache_version_values
 root messaging_winbind_req_validate_cache
 root messaging_winbind_validate_cache
+root messaging_printer_drvupgrade_version_values
+root messaging_printer_drvupgrade
 root messaging_rec
 root messaging_reclog
 root messaging_smb_notify_rec_changes
@@ -261,6 +263,25 @@ struct messaging_pong align(4) {
 
 enum messaging_pool_usage_version_values base(uint32) {
 	0x00000001	# MESSAGING_POOL_USAGE_VERSION_1
+}
+
+struct messaging_printer_drvupgrade align(4) {
+	[value(MESSAGING_PRINTER_DRVUPGRADE_VERSION_1)] enum:messaging_printer_drvupgrade_version_values	# version
+	[value(0)] scalar:uint32	# reserved
+	switch(version) union:messaging_printer_drvupgradeU	# info
+}
+
+union messaging_printer_drvupgradeU align(4) switch_type(enum:messaging_printer_drvupgrade_version_values) {
+	case(MESSAGING_PRINTER_DRVUPGRADE_VERSION_1): struct:messaging_printer_drvupgrade_v1	# info1
+	default: EMPTY
+}
+
+struct messaging_printer_drvupgrade_v1 align(4) {
+	[flag(LIBNDR_FLAG_STR_UTF8|LIBNDR_FLAG_STR_NULLTERM)] scalar:string	# driver_name
+}
+
+enum messaging_printer_drvupgrade_version_values base(uint32) {
+	0x00000001	# MESSAGING_PRINTER_DRVUPGRADE_VERSION_1
 }
 
 struct messaging_profile align(4) {
@@ -782,6 +803,7 @@ enum messaging_type base(uint32) {
 	0x0103	# MSG_SEND_PACKET
 	0x0202	# MSG_PRINTER_NOTIFY2
 	0x0203	# MSG_PRINTER_DRVUPGRADE
+	0x1203	# MSG_PRINTER_DRVUPGRADE_V1
 	0x0205	# MSG_PRINTER_UPDATE
 	0x0207	# MSG_PRINTER_PCAP
 	0x0302	# MSG_SMB_FORCE_TDIS
@@ -1578,6 +1600,17 @@ sample messaging_winbind_validate_cache length(13) {
 #	        info                     : union messaging_winbind_validate_cacheU(case 1)
 #	        info1: struct messaging_winbind_validate_cache_v1
 #	            result                   : 0x01 (1)
+
+sample messaging_printer_drvupgrade length(27) {
+	[0000] 01 00 00 00 00 00 00 00  01 00 00 00 73 74 72 69
+	[0010] 6e 67 30 30 30 30 30 30  30 31 00
+}
+#	    messaging_printer_drvupgrade: struct messaging_printer_drvupgrade
+#	        version                  : MESSAGING_PRINTER_DRVUPGRADE_VERSION_1 (1)
+#	        reserved                 : 0x00000000 (0)
+#	        info                     : union messaging_printer_drvupgradeU(case 1)
+#	        info1: struct messaging_printer_drvupgrade_v1
+#	            driver_name              : 'string00000001'
 
 sample messaging_rec length(84) {
 	[0000] 01 02 03 04 02 03 04 05  03 04 05 06 07 08 09 0a

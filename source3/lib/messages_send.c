@@ -2319,3 +2319,58 @@ NTSTATUS messaging_send_winbind_req_validate_cache(
 	}
 	return messaging_send_winbind_req_validate_cache_legacy(msg_ctx, dst);
 }
+
+/* MSG_PRINTER_DRVUPGRADE */
+
+static NTSTATUS messaging_send_printer_drvupgrade_v1(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *driver_name)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct messaging_printer_drvupgrade msg = {};
+	DATA_BLOB blob = data_blob_null;
+	enum ndr_err_code ndr_err;
+	NTSTATUS status;
+
+	ndr_err = messaging_printer_drvupgrade_push(
+		frame, &msg, driver_name, &blob);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		status = ndr_map_error2ntstatus(ndr_err);
+		goto out;
+	}
+
+	status = messaging_send_one_or_all(msg_ctx,
+					   dst,
+					   MSG_PRINTER_DRVUPGRADE_V1,
+					   blob.data,
+					   blob.length);
+out:
+	TALLOC_FREE(frame);
+	return status;
+}
+
+static NTSTATUS messaging_send_printer_drvupgrade_legacy(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *driver_name)
+{
+	return messaging_send_one_or_all(msg_ctx,
+					 dst,
+					 MSG_PRINTER_DRVUPGRADE,
+					 (const uint8_t *)driver_name,
+					 strlen(driver_name) + 1);
+}
+
+NTSTATUS messaging_send_printer_drvupgrade(
+	struct messaging_context *msg_ctx,
+	struct server_id dst,
+	const char *driver_name)
+{
+	if (messaging_use_ndr_v1()) {
+		return messaging_send_printer_drvupgrade_v1(
+			msg_ctx, dst, driver_name);
+	}
+	return messaging_send_printer_drvupgrade_legacy(
+		msg_ctx, dst, driver_name);
+}
