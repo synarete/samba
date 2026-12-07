@@ -1008,6 +1008,58 @@ sub setup_cfl_upgrade
 	}
 	$ret->{RESETUP_ENV} = 1;
 
+	#
+	# What selftest/cfl_ssh_fake.sh needs, so that the cluster tests,
+	# samba.tests.cluster, can run against these nodes, see
+	# source3/selftest/tests.py: the configuration its reset
+	# hook installs, here the one the nodes already run with, and where
+	# the fake finds the nodes and both builds.
+	#
+	my $abs_prefix = abs_path($prefix);
+	my $conf_dir = "$abs_prefix/cfl_ssh_fake/conf";
+	my @names = ();
+
+	mkdir("$abs_prefix/cfl_ssh_fake", 0777);
+	mkdir($conf_dir, 0777);
+	for (my $idx = 0; $idx < $ret->{NUM_NODES}; $idx++) {
+		my $node_prefix = $ret->{"CTDB_BASE_NODE${idx}"};
+		my $node_conf_dir = "$conf_dir/node$idx";
+		my %files = (
+			"smb.conf" => undef,
+			"cluster_registry.conf" => cluster_registry_share(),
+		);
+
+		push(@names, $ret->{"CTDB_SERVER_NAME_NODE${idx}"});
+		mkdir($node_conf_dir, 0777);
+
+		unless (open(SRC, "<$node_prefix/lib/server.conf")) {
+			warn("Unable to open $node_prefix/lib/server.conf");
+			teardown_env($self, $ret);
+			return undef;
+		}
+		$files{"smb.conf"} = do { local $/; <SRC> };
+		close(SRC);
+
+		foreach my $name (keys %files) {
+			unless (open(CONF, ">$node_conf_dir/$name")) {
+				warn("Unable to open $node_conf_dir/$name");
+				teardown_env($self, $ret);
+				return undef;
+			}
+			print CONF $files{$name};
+			close(CONF);
+		}
+	}
+
+	$ret->{SAMBA_CLUSTER_FAKE_PREFIX} = $abs_prefix;
+	$ret->{SAMBA_CLUSTER_FAKE_NODES} = join(",", @names);
+	$ret->{SAMBA_CLUSTER_FAKE_CONF_DIR} = $conf_dir;
+	$ret->{SAMBA_CLUSTER_FAKE_SCRIPT} =
+		abs_path("$self->{srcdir}/selftest/cfl_ssh_fake.sh");
+	$ret->{SAMBA_CLUSTER_FAKE_NEW_BINDIR} =
+		abs_path(Samba::bindir_path($self, "."));
+	$ret->{SAMBA_CLUSTER_FAKE_SRCDIR} = abs_path($self->{srcdir});
+
 	return $ret;
 }
 
@@ -4815,7 +4867,8 @@ sub provision_ctdb($$$$$)
 	#   timelimit <maxtime> <node>/respawn.sh <daemon> <args...>
 	#
 	# rather than with the daemon's path, so that the build a node runs
-	# can be changed while the environment is up.
+	# can be changed while the environment is up, see the upgrade helper
+	# of selftest/cfl_ssh_fake.sh.
 	#
 	# The wrapper takes the place the daemon used to have, which is what
 	# makes a restart invisible to the rest of selftest: it is
@@ -4929,9 +4982,10 @@ RESPAWN_END
 		}
 
 		#
-		# The build this node starts from. Everything which starts a
-		# daemon on the node reads it back, so ctdbd and smbd never
-		# disagree about the version.
+		# The build this node starts from. The upgrade helper of
+		# selftest/cfl_ssh_fake.sh rewrites it; everything which
+		# starts a daemon on the node reads it
+		# back, so ctdbd and smbd never disagree about the version.
 		#
 		my $node_self = $node_builds->[$i];
 
@@ -5283,7 +5337,8 @@ NODE_SAMBA_END
 }
 
 #
-# The build a node runs now.
+# The build a node runs now, as the upgrade helper of
+# selftest/cfl_ssh_fake.sh last left it.
 #
 sub read_respawn_bindir($)
 {

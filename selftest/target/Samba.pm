@@ -1113,6 +1113,14 @@ my @exported_envvars = (
 	"CTDB_SOCKET_NODE2",
 	"CTDB_SERVER_NAME_NODE2",
 	"CTDB_IFACE_IP_NODE2",
+
+	# cfl_upgrade, for selftest/cfl_ssh_fake.sh
+	"SAMBA_CLUSTER_FAKE_PREFIX",
+	"SAMBA_CLUSTER_FAKE_NODES",
+	"SAMBA_CLUSTER_FAKE_CONF_DIR",
+	"SAMBA_CLUSTER_FAKE_SCRIPT",
+	"SAMBA_CLUSTER_FAKE_NEW_BINDIR",
+	"SAMBA_CLUSTER_FAKE_SRCDIR",
 );
 
 sub exported_envvars_str
