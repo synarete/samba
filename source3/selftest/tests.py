@@ -2125,19 +2125,20 @@ if have_cluster_support:
          dbwrap_tool])
 
 #
-# The cluster tests: a rolling upgrade and the same file opened from nodes
-# on two builds. They manage the nodes over ssh, see samba.tests.cluster,
-# here in cfl_upgrade against its nodes, which selftest/cfl_ssh_fake.sh
-# makes look like real machines, so every make test with cluster support
-# runs the code a real cluster runs. Against a real cluster they run with
-# samba.tests.cluster_run, outside of selftest.
+# The cluster tests: a rolling upgrade, the same file opened from nodes on
+# two builds and raising the cluster functional level. They manage the
+# nodes over ssh, see samba.tests.cluster, here in cfl_upgrade against its
+# nodes, which selftest/cfl_ssh_fake.sh makes look like real machines, so
+# every make test with cluster support runs the code a real cluster runs.
+# Against a real cluster they run with samba.tests.cluster_run, outside
+# of selftest.
 #
-# Both need the latest stable build as well, so they are only planned in
-# cfl_upgrade when SELFTEST_LATEST_STABLE_BINDIR names its bin directory.
-# The rolling upgrade is planned there once for each way it can go between
-# the two builds, see rolling_upgrade_combinations(), each in a fresh
-# environment: the persistent databases the build under test wrote at a
-# higher level need not be readable by the stable build of the next
+# The first two need the latest stable build as well, so they are only
+# planned in cfl_upgrade when SELFTEST_LATEST_STABLE_BINDIR names its bin
+# directory. The rolling upgrade is planned there once for each way it can
+# go between the two builds, see rolling_upgrade_combinations(), each in a
+# fresh environment: the persistent databases the build under test wrote
+# at a higher level need not be readable by the stable build of the next
 # combination. If the levels cannot be read, it runs once, from the lowest
 # level both builds support.
 #
@@ -2227,6 +2228,17 @@ if have_cluster_support and have_mixed_cluster_support:
                             environ=environ)
     planpythontestsuite("cfl_upgrade",
                         "samba.tests.cfl.cross_node_locking",
+                        environ=cfl_ssh_fake_environ)
+
+#
+# Raising the level only needs the build under test: without
+# SELFTEST_LATEST_STABLE_BINDIR every node of cfl_upgrade runs it, with it
+# the test moves the nodes there first.
+#
+if have_cluster_support:
+    planpythontestsuite("cfl_upgrade",
+                        "samba.tests.blackbox.cluster_level_upgrade",
+                        name="samba3.blackbox.cluster_level_upgrade",
                         environ=cfl_ssh_fake_environ)
 
 planpythontestsuite("fileserver_smb1", "samba.tests.smb3unix")
