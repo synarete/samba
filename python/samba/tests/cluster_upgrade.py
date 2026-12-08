@@ -104,11 +104,11 @@ class Load:
     TIMELIMIT = 900
 
     # A node leaving or rejoining the cluster freezes the databases
-    # during recovery, so wbinfo can fail briefly on a node that is not
-    # being upgraded.  Only consecutive failures count.  Every failure is
-    # recorded with a timestamp, see failures, so that they can be
-    # compared with the recoveries in the ctdb logs.
-    MAX_CONSECUTIVE_FAILURES = 5
+    # during the recovery, but winbindd on the other nodes keeps
+    # answering, so every failed wbinfo call fails the load.  Every
+    # failure is recorded with a timestamp, see failures, so that it can
+    # be compared with the recoveries in the ctdb logs.
+    MAX_CONSECUTIVE_FAILURES = 1
 
     def __init__(self, cluster, node, logpath, basedir, smb=True):
         self.cluster = cluster
