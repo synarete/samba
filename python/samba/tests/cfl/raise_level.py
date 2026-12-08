@@ -31,8 +31,11 @@ For each of them:
  2. Check the cluster is at that level, "net clusterlevel upgrade
     --test" and "showall" offer the highest one, smbcontrol reaches
     every node and every node serves SMB.
- 3. Raise the level with "net clusterlevel upgrade --apply".
- 4. Check the same at the highest level.
+ 3. Raise the level with "net clusterlevel upgrade --apply", with an
+    smbtorture benchmark and a wbinfo loop running against node 1, see
+    Load in samba.tests.cluster_upgrade.
+ 4. Check the same at the highest level, and that the load survived
+    the level change.
 
 Each starting level gets a freshly reset cluster rather than one whose
 level was lowered again, so no process ever ran above it.  A build which
@@ -85,17 +88,25 @@ class RaiseLevelTests(ClusterUpgradeTest):
 
         self.assertServingEverywhere()
 
-        self.assertRunOk(self.admin,
-                         ["net", "clusterlevel", "upgrade", "--apply"])
-        self.waitForClusterLevel(highest_level_str)
-        self.assertClusterLevel(highest_level_str)
+        tag = "raise-from-%s" % start_level
+        self.start_load(tag, self.nodes[1])
+        try:
+            self.assertRunOk(self.admin,
+                             ["net", "clusterlevel", "upgrade", "--apply"])
+            self.waitForClusterLevel(highest_level_str)
+            self.assertClusterLevel(highest_level_str)
 
-        rc, out = self.net("clusterlevel", "upgrade", "--test")
-        self.assertNotEqual(rc, 0, out)
-        self.assertIn("Already at active cluster functional level: %s"
-                      % highest_level_str, out)
+            rc, out = self.net("clusterlevel", "upgrade", "--test")
+            self.assertNotEqual(rc, 0, out)
+            self.assertIn("Already at active cluster functional level: %s"
+                          % highest_level_str, out)
 
-        self.assertServingEverywhere()
+            self.assertServingEverywhere()
+
+            # The load kept going through the level change.
+            self.stop_load(tag)
+        finally:
+            self.discard_load(tag)
 
     def assertServingEverywhere(self):
         self.assertSmbcontrolPing()

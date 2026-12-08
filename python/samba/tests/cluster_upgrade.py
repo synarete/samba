@@ -93,6 +93,9 @@ class Load:
 
     The benchmark gets a time limit longer than any test window and is
     killed by stop(); the test checks that it was still running then.
+
+    With smb=False there is only the wbinfo loop, for a node which only
+    runs winbindd.
     """
 
     # Longer than the longest window a test opens.
@@ -103,19 +106,32 @@ class Load:
     # being upgraded.  Only consecutive failures count.
     MAX_CONSECUTIVE_FAILURES = 5
 
-    def __init__(self, cluster, node, logpath, basedir):
+    def __init__(self, cluster, node, logpath, basedir, smb=True):
         self.cluster = cluster
         self.node = node
         self.logpath = logpath
         self.basedir = basedir
         self.rounds = 0
         self.wbinfo_error = None
+        self.bench = None
+        self.bench_log = None
 
         # A directory per load: stop() removes it, and loads overlap,
         # the node 1 load starts before the node 0 one is stopped.
         os.makedirs(basedir, exist_ok=True)
 
-        self.bench_log = open(logpath, "w")
+        if smb:
+            self._start_bench()
+
+        self.stopping = threading.Event()
+        self.wbinfo = threading.Thread(target=self._wbinfo_loop, daemon=True)
+        self.wbinfo.start()
+
+    def _start_bench(self):
+        cluster = self.cluster
+        node = self.node
+        basedir = self.basedir
+        self.bench_log = open(self.logpath, "w")
         self.bench = cluster.client_popen(
             # --basedir: without it smbtorture creates its output
             # directory in the current directory, see
@@ -127,10 +143,6 @@ class Load:
              "--option=torture:timelimit=%d" % self.TIMELIMIT,
              "smb2.bench.path-contention-shared"],
             stdout=self.bench_log, stderr=subprocess.STDOUT)
-
-        self.stopping = threading.Event()
-        self.wbinfo = threading.Thread(target=self._wbinfo_loop, daemon=True)
-        self.wbinfo.start()
 
     def _wbinfo_loop(self):
         consecutive = 0
@@ -153,7 +165,7 @@ class Load:
 
     def alive(self):
         """Why the load is not still running, or None if it is."""
-        if self.bench.poll() is not None:
+        if self.bench is not None and self.bench.poll() is not None:
             return ("the smbtorture benchmark on %s exited early (%s):\n%s" %
                     (self.node, self.bench.returncode, self.tail()))
         if self.wbinfo_error is not None:
@@ -168,13 +180,14 @@ class Load:
     def stop(self):
         self.stopping.set()
         self.wbinfo.join(timeout=30)
-        self.bench.terminate()
-        try:
-            self.bench.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            self.bench.kill()
-            self.bench.wait()
-        self.bench_log.close()
+        if self.bench is not None:
+            self.bench.terminate()
+            try:
+                self.bench.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                self.bench.kill()
+                self.bench.wait()
+            self.bench_log.close()
 
         # smbtorture removes its output directory when it finishes, see
         # torture_deltree_outputdir(), but it is killed here.
@@ -490,13 +503,14 @@ class ClusterUpgradeTest(samba.tests.TestCase):
     # Background load
     #
 
-    def start_load(self, tag, node):
+    def start_load(self, tag, node, smb=True):
         load = Load(self.cluster, node, self.workpath("load-%s.bench" % tag),
-                    self.workpath("load-%s" % tag))
+                    self.workpath("load-%s" % tag), smb=smb)
         self.loads[tag] = load
         # Wait for the first wbinfo round, unless a client fails first.
         deadline = time.time() + 30
-        while (load.rounds == 0 and load.bench.poll() is None and
+        while (load.rounds == 0 and
+               (load.bench is None or load.bench.poll() is None) and
                load.wbinfo.is_alive() and time.time() < deadline):
             time.sleep(1)
         why = load.alive()
@@ -504,6 +518,13 @@ class ClusterUpgradeTest(samba.tests.TestCase):
             load.stop()
             del self.loads[tag]
             self.fail(why)
+
+    def discard_load(self, tag):
+        """Stop a load, if it is still there, without checking it, e.g.
+        after a failed step, so that it doesn't run into the next one."""
+        load = self.loads.pop(tag, None)
+        if load is not None:
+            load.stop()
 
     def stop_load(self, tag):
         """Stop a load and fail unless both clients were still running.
