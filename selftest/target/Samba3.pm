@@ -5539,16 +5539,31 @@ sub check_or_start_ctdb($$) {
 
 		my $cmd = "ctdb/tests/local_daemons.sh";
 		my @full_cmd = ("$cmd", "$prefix", "start", "$i");
+		my %env_vars = (
+			CTDBD => "$bindir/ctdbd",
+			CTDB => "$bindir/ctdb",
+		);
+
+		#
+		# MALLOC_PERTURB_ is there to find bugs in the build under
+		# test. A ctdbd of another build, e.g. an older release a
+		# rolling upgrade starts from, runs without it: ctdbd up to
+		# 4.25 grows the DB_PULL buffer for each record, and with
+		# glibc overwriting every freed block a recovery can stall
+		# the whole cluster for longer than the clients wait.
+		#
+		if (abs_path($bindir) ne
+		    abs_path(Samba::bindir_path($self, "."))) {
+			$env_vars{MALLOC_PERTURB_} = "0";
+		}
+
 		my $daemon_ctx = {
 			NAME => "ctdbd",
 			BINARY_PATH => $cmd,
 			FULL_CMD => [ @full_cmd ],
 			TEE_STDOUT => 1,
 			LOG_FILE => "/dev/null",
-			ENV_VARS => {
-				CTDBD => "$bindir/ctdbd",
-				CTDB => "$bindir/ctdb",
-			},
+			ENV_VARS => \%env_vars,
 		};
 
 		print "STARTING CTDBD (node ${i})\n";

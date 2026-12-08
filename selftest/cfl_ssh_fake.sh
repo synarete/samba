@@ -284,6 +284,14 @@ cmd_services()
 		# pipe, so ctdbd stays up until it is told to stop, and
 		# teardown_env_ctdb() tells it.
 		#
+		# A ctdbd of another build than the one under test runs
+		# without MALLOC_PERTURB_, see check_or_start_ctdb() in
+		# selftest/target/Samba3.pm.
+		if [ "$(readlink -f "$bindir")" != \
+		     "$(readlink -f "${SAMBA_CLUSTER_FAKE_NEW_BINDIR:?}")" ]; then
+			MALLOC_PERTURB_=0
+			export MALLOC_PERTURB_
+		fi
 		CTDBD="$bindir/ctdbd" CTDB="$bindir/ctdb" \
 			"$local_daemons" "$prefix" start "$idx" </dev/null
 		;;
