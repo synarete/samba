@@ -39,11 +39,13 @@ build the test imports as those of the node it is attached to.  All Samba
 operations therefore run as separate processes.
 """
 
+import datetime
 import functools
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -103,7 +105,9 @@ class Load:
 
     # A node leaving or rejoining the cluster freezes the databases
     # during recovery, so wbinfo can fail briefly on a node that is not
-    # being upgraded.  Only consecutive failures count.
+    # being upgraded.  Only consecutive failures count.  Every failure is
+    # recorded with a timestamp, see failures, so that they can be
+    # compared with the recoveries in the ctdb logs.
     MAX_CONSECUTIVE_FAILURES = 5
 
     def __init__(self, cluster, node, logpath, basedir, smb=True):
@@ -115,6 +119,10 @@ class Load:
         self.wbinfo_error = None
         self.bench = None
         self.bench_log = None
+        # (UTC timestamp, wbinfo argument, return code, first line of
+        # the output) of every failed wbinfo call
+        self.failures = []
+        self.max_consecutive = 0
 
         # A directory per load: stop() removes it, and loads overlap,
         # the node 1 load starts before the node 0 one is stopped.
@@ -156,6 +164,12 @@ class Load:
                 self.rounds += 1
             else:
                 consecutive += 1
+                self.max_consecutive = max(self.max_consecutive,
+                                           consecutive)
+                first = (out.strip().splitlines() or [""])[0]
+                self.failures.append((
+                    datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    arg, rc, first))
                 if consecutive >= self.MAX_CONSECUTIVE_FAILURES:
                     self.wbinfo_error = (
                         "wbinfo %s failed %d times in a row on %s:\n%s" %
@@ -192,6 +206,22 @@ class Load:
         # smbtorture removes its output directory when it finishes, see
         # torture_deltree_outputdir(), but it is killed here.
         shutil.rmtree(self.basedir, ignore_errors=True)
+
+    def failure_report(self):
+        """The recorded wbinfo failures, one per line."""
+        if not self.failures:
+            return "no wbinfo failures on %s\n" % self.node
+        lines = ["%d wbinfo failures on %s, at most %d in a row:"
+                 % (len(self.failures), self.node, self.max_consecutive)]
+        lines += ["  %s wbinfo %s rc=%d: %s" % f for f in self.failures]
+        return "\n".join(lines) + "\n"
+
+    def write_failures(self):
+        try:
+            with open(self.logpath + ".wbinfo", "w") as f:
+                f.write(self.failure_report())
+        except OSError:
+            pass
 
     def tail(self, lines=20):
         try:
@@ -535,10 +565,13 @@ class ClusterUpgradeTest(samba.tests.TestCase):
         load = self.loads.pop(tag)
         why = load.alive()
         load.stop()
+        load.write_failures()
+        sys.stderr.write("load %s: %s" % (tag, load.failure_report()))
         if why is not None:
-            self.fail("%s\nwbinfo rounds completed: %d\n"
+            self.fail("%s\nwbinfo rounds completed: %d\n%s"
                       "--- smbtorture ---\n%s" %
-                      (why, load.rounds, load.tail()))
+                      (why, load.rounds, load.failure_report(),
+                       load.tail()))
 
     #
     # smbcontrol, which is what the messaging formats are exercised with
