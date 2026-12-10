@@ -93,6 +93,14 @@ selftest/cfl_ssh_fake.sh standing in for ssh and the helpers.
     SAMBA_CLUSTER_SSH_USER        default "root"
     SAMBA_CLUSTER_SMBTORTURE      default: smbtorture of the build tree
                                   the tests run from, or from $PATH
+    SAMBA_CLUSTER_SMB_ADDRESSES   default: SAMBA_CLUSTER_NODES, the
+                                  names or addresses the SMB clients
+                                  connect to, one for each node in the
+                                  same order, e.g. static addresses of
+                                  the nodes when ssh uses another
+                                  network.  They have to stay with
+                                  their node, not public addresses ctdb
+                                  moves.
 
 The three helpers run here, on the machine running the tests, with
 <node> as SAMBA_CLUSTER_NODES names it.  Each is split like a shell
@@ -399,10 +407,11 @@ def quote_argv(argv):
 class ClusterNode:
     """One machine of the cluster, reached over ssh as root."""
 
-    def __init__(self, cluster, idx, host):
+    def __init__(self, cluster, idx, host, smb_address=None):
         self.cluster = cluster
         self.idx = idx
         self.host = host
+        self.smb_address = smb_address or host
 
     def _target(self):
         return "%s@%s" % (self.cluster.ssh_user, self.host)
@@ -481,10 +490,10 @@ class ClusterNode:
 
     @property
     def name(self):
-        # What an SMB client connects to.  The same name ssh uses, which
-        # assumes the cluster is reachable by node name rather than only
-        # through a public address.
-        return self.host
+        # What an SMB client connects to, the same name ssh uses unless
+        # SAMBA_CLUSTER_SMB_ADDRESSES gives another one.  It has to stay
+        # with the node, the tests expect to reach this node there.
+        return self.smb_address
 
     def run(self, argv, env=None):
         # argv[0] is a bare tool name and is left to the node's $PATH, so
@@ -843,8 +852,19 @@ class Cluster:
         if len(hosts) != 3:
             raise ClusterError("the cluster tests need three nodes, got %r"
                                % hosts)
-        self.nodes = [ClusterNode(self, i, host)
-                      for i, host in enumerate(hosts)]
+        smb_addresses = [a.strip() for a in
+                         os.environ.get("SAMBA_CLUSTER_SMB_ADDRESSES",
+                                        "").split(",")
+                         if a.strip()]
+        if smb_addresses and len(smb_addresses) != len(hosts):
+            raise ClusterError("SAMBA_CLUSTER_SMB_ADDRESSES needs one "
+                               "address for each of %r, got %r"
+                               % (hosts, smb_addresses))
+        if not smb_addresses:
+            smb_addresses = hosts
+        self.nodes = [ClusterNode(self, i, host, smb_address)
+                      for i, (host, smb_address)
+                      in enumerate(zip(hosts, smb_addresses))]
 
         self.realm = required("SAMBA_CLUSTER_REALM")
         self.netbios_name = required("SAMBA_CLUSTER_NETBIOS_NAME")
