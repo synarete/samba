@@ -751,16 +751,24 @@ $member_options
 # The share the tests use. They only open, read and write files, so it
 # has the default VFS stack whatever [global] says.
 #
+# With uid_wrapper every file belongs to the user running selftest,
+# not to the uid the SMB user is mapped to, so files and directories
+# need to be writable for everyone, as the load writes to them.
+#
 [cfl]
 	path = $args{prefix}/shared
 	read only = no
 	vfs objects =
+	create mask = 0777
+	directory mask = 0777
 
 # The same, continuously available, for persistent handles
 [cfl_ca]
 	path = $args{prefix}/shared
 	read only = no
 	vfs objects =
+	create mask = 0777
+	directory mask = 0777
 	continuous availability = yes
 	posix locking = no
 	kernel share modes = no

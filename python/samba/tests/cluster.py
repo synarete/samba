@@ -745,9 +745,14 @@ class Cluster:
         self._authfile = None
         self._new_ranges = None
 
-    def smb_conn(self, node, share=None):
+    def smb_conn(self, node, share=None, multi_threaded=False):
         """An SMB connection from this process to a share on node, by
-        default the test share."""
+        default the test share.
+
+        multi_threaded lets other Python threads run while a request
+        waits, for clients in threads of their own, see
+        samba.tests.cluster_load.
+        """
         lp = s3param.get_context()
         lp.load(self.client_conf())
         creds = credentials.Credentials()
@@ -755,7 +760,8 @@ class Cluster:
         creds.set_domain(self.domain)
         creds.set_username(self.username)
         creds.set_password(self.password)
-        return libsmb.Conn(node.name, share or self.share, lp, creds)
+        return libsmb.Conn(node.name, share or self.share, lp, creds,
+                           multi_threaded=multi_threaded)
 
     @staticmethod
     def client_binary(name):

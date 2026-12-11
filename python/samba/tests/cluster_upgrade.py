@@ -53,6 +53,7 @@ from unittest import SkipTest
 
 import samba.tests
 from samba import NTSTATUSError
+from samba.tests.cluster_load import ClusterLoad
 from samba.tests.cluster import (
     Cluster,
     ClusterError,
@@ -555,6 +556,55 @@ class ClusterUpgradeTest(samba.tests.TestCase):
         load = self.loads.pop(tag, None)
         if load is not None:
             load.stop()
+
+    def start_cluster_load(self, tag):
+        """SMB clients on every node, see samba.tests.cluster_load.
+
+        Unlike the smbtorture load it survives a node going away, its
+        clients connect to another node, so it may run across upgrades.
+        """
+        load = ClusterLoad(self.cluster, self.nodes,
+                           self.workpath("cluster-load-%s.log" % tag),
+                           "cfl_load_%s" % tag)
+        self.loads[tag] = load
+        deadline = time.time() + 30
+        while (load.rounds() == 0 and
+               load.alive(need_rounds=False) is None and
+               time.time() < deadline):
+            time.sleep(1)
+        why = load.alive()
+        if why is not None:
+            load.stop()
+            del self.loads[tag]
+            load.write_report()
+            self.fail("%s\n%s" % (why, load.report()))
+
+    def check_cluster_load(self, tag):
+        """Fail unless the clients of a cluster load are still fine and
+        made progress, but leave them running."""
+        load = self.loads.get(tag)
+        if load is None:
+            self.skipTest("the cluster load %s was not started" % tag)
+        rounds = load.rounds()
+        time.sleep(5)
+        why = load.alive()
+        if why is None and load.rounds() == rounds:
+            why = "the clients made no progress"
+        if why is not None:
+            load.write_report()
+            self.fail("%s\n%s" % (why, load.report()))
+
+    def stop_cluster_load(self, tag):
+        """Stop a cluster load and fail unless its clients were fine."""
+        load = self.loads.pop(tag, None)
+        if load is None:
+            self.skipTest("the cluster load %s was not started" % tag)
+        why = load.alive()
+        load.stop()
+        load.write_report()
+        sys.stderr.write("cluster load %s: %s" % (tag, load.report()))
+        if why is not None:
+            self.fail("%s\n%s" % (why, load.report()))
 
     def stop_load(self, tag):
         """Stop a load and fail unless both clients were still running.

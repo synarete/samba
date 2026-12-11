@@ -173,6 +173,14 @@ class RollingUpgradeTests(ClusterUpgradeTest):
     def test_200_start_load_on_node0(self):
         self.start_load("a", self.nodes[0])
 
+    @critical
+    def test_201_start_load_on_all_nodes(self):
+        # Clients on every node, on the same files, so that their
+        # records move between the nodes and later between the builds.
+        # They connect to another node when theirs is upgraded, so they
+        # run until the end.
+        self.start_cluster_load("all")
+
     #
     # Step 3 - roll nodes 1 and 2 forward, under that load
     #
@@ -249,6 +257,9 @@ class RollingUpgradeTests(ClusterUpgradeTest):
         # its clients come down now.
         self.stop_load("a")
 
+    def test_402_the_load_on_all_nodes_survived_both_upgrades(self):
+        self.check_cluster_load("all")
+
     #
     # Step 5 - roll node 0 forward, the last one
     #
@@ -310,6 +321,11 @@ class RollingUpgradeTests(ClusterUpgradeTest):
         # It has been running since step 4, so it spanned the node 0
         # upgrade and the level change.
         self.stop_load("b")
+
+    def test_721_the_load_on_all_nodes_survived_everything(self):
+        # It has been running since step 2, on every node, across all
+        # three upgrades and the level change.
+        self.stop_cluster_load("all")
 
     def test_730_every_node_serves_smb(self):
         for node in self.nodes:
