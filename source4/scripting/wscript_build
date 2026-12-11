@@ -27,5 +27,10 @@ if bld.PYTHON_BUILD_IS_ENABLED():
                       chmod=MODE_755, python_fixup=True, flat=True)
     if 'XSLTPROC_MANPAGES' in bld.env and bld.env['XSLTPROC_MANPAGES']:
         bld.MANPAGES('man/pysmbtest.1', True)
+    bld.INSTALL_FILES('${BINDIR}',
+                      'bin/samba-cluster-tests',
+                      chmod=MODE_755, python_fixup=True, flat=True)
+    if 'XSLTPROC_MANPAGES' in bld.env and bld.env['XSLTPROC_MANPAGES']:
+        bld.MANPAGES('man/samba-cluster-tests.1', True)
 
 bld.RECURSE('bin')

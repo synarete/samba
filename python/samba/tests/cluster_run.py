@@ -16,13 +16,15 @@
 
 """Run the cluster tests against a real cluster, outside of selftest.
 
-From a developer build, e.g. after "./configure.developer && make -j":
-
-    PYTHONPATH=bin/python python3 -m samba.tests.cluster_run
-
-or with the tests and the clients installed from packages:
+Installed, run it as samba-cluster-tests, which knows where the Python
+modules of its build are installed, or as
 
     python3 -m samba.tests.cluster_run
+
+if they are in Python's default path. From a developer build, e.g.
+after "./configure.developer && make -j", from the top directory:
+
+    bin/samba-cluster-tests
 
 The cluster, and the helpers which install the builds, start and stop
 the services and reset the cluster, are described by the SAMBA_CLUSTER_*
@@ -48,9 +50,9 @@ TESTS = [
 ]
 
 
-def main(argv=None):
+def main(argv=None, prog="python3 -m samba.tests.cluster_run"):
     parser = argparse.ArgumentParser(
-        prog="python3 -m samba.tests.cluster_run",
+        prog=prog,
         description="Run the cluster tests against the cluster the "
                     "SAMBA_CLUSTER_* variables describe.  This wipes "
                     "the cluster.")

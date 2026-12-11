@@ -47,10 +47,10 @@ and every reset only restores it with "net offlinejoin requestodj".
     SAMBA_CLUSTER_SMB_PASSWORD=... \\
     SAMBA_CLUSTER_JOIN_USERNAME=Administrator \\
     SAMBA_CLUSTER_JOIN_PASSWORD=... \\
-        python3 -m samba.tests.cluster_run
+        samba-cluster-tests
 
 from a machine with the tests and the clients of the new build
-installed, or from a developer build of it with PYTHONPATH=bin/python,
+installed, or from a developer build of it as bin/samba-cluster-tests,
 see samba.tests.cluster_run.  The nodes are managed over ssh.
 The SMB clients and smbtorture run on the machine running the tests, so
 that machine needs ssh and SMB access to the nodes.  In selftest, the
