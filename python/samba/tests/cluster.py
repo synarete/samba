@@ -726,16 +726,7 @@ class Cluster:
         for node in self.nodes:
             node.stop_samba()
         try:
-            admin = self.nodes[0]
-            value = pack_cluster_level_global(level)
-            for argv in (["ctdb", "attach", CLUSTER_LEVEL_DB, "persistent"],
-                         ["ctdb", "pstore", CLUSTER_LEVEL_DB,
-                          "0x" + CLUSTER_LEVEL_GLOBAL_KEY.hex(),
-                          "0x" + value.hex()]):
-                rc, out = admin.run(argv)
-                if rc != 0:
-                    raise ClusterError("%s on %s failed:\n%s"
-                                       % (" ".join(argv), admin, out))
+            self._store_level_record(level)
         finally:
             for node in self.nodes:
                 node.start_samba()
@@ -1174,25 +1165,43 @@ class Cluster:
     # Back to the state every test starts from
     #
 
-    def reset(self):
-        """Every node on the stable build, in a cluster set up afresh.
+    def _store_level_record(self, level):
+        """Store level as the active level with ctdb, from node 0."""
+        admin = self.nodes[0]
+        value = pack_cluster_level_global(level)
+        for argv in (["ctdb", "attach", CLUSTER_LEVEL_DB, "persistent"],
+                     ["ctdb", "pstore", CLUSTER_LEVEL_DB,
+                      "0x" + CLUSTER_LEVEL_GLOBAL_KEY.hex(),
+                      "0x" + value.hex()]):
+            rc, out = admin.run(argv)
+            if rc != 0:
+                raise ClusterError("%s on %s failed:\n%s"
+                                   % (" ".join(argv), admin, out))
+
+    def reset(self, build=STABLE, level=None):
+        """Every node on build, by default the stable one, in a cluster set
+        up afresh.
 
         Each testsuite needs a cluster which was never upgraded: raising
         the level cannot be undone, cluster_level_activate() panics on a
         downgrade, and the build under test may have converted records
         of the persistent databases to formats the stable build does not
-        read.  So stop the whole cluster and install the stable build, and
+        read.  So stop the whole cluster and install build, and
         have SAMBA_CLUSTER_RESET_HOOK wipe the cluster's state and
         configure the nodes, see the module docstring.  Then set the
         cluster up again, with ctdb only until the join: the join needs
         its databases, and winbindd does not start on a member which has
-        not joined yet.  The first daemon to start stores the stable build's
-        highest level.
+        not joined yet.  The first daemon to start stores the highest
+        level of build.
+
+        With level, that level is stored instead, while only ctdb runs,
+        so that no Samba process ever ran above it, as on a cluster set
+        up by older releases.  build has to support level.
         """
         for node in self.nodes:
             node.stop_services()
         for node in self.nodes:
-            node.install_packages(Cluster.STABLE)
+            node.install_packages(build)
 
         rc, out = run_argv(self.reset_hook +
                            [node.host for node in self.nodes],
@@ -1206,6 +1215,8 @@ class Cluster:
             node.start_ctdb()
         for node in self.nodes:
             node.wait_ctdb_ok()
+        if level is not None:
+            self._store_level_record(level)
         for node in self.nodes:
             self.check_config(node)
         self.join_domain()
