@@ -18,12 +18,13 @@
 """A rolling upgrade of a cluster, under load and without an outage.
 
 The cfl_upgrade environment starts with every node on the latest stable
-build.  The test stores the level to start at, SAMBA_CLUSTER_START_LEVEL,
-by default the lowest level both builds support, see
+build.  The test starts at SAMBA_CLUSTER_START_LEVEL, by default the
+lowest level both builds support, see
 samba.tests.cluster_levels.rolling_upgrade_combinations(), which
 source3/selftest/tests.py uses to plan one testsuite for each way the
-upgrade can go.  That is a cluster before an upgrade, and this is the
-upgrade:
+upgrade can go.  Below the highest level of the stable build, the
+cluster is reset to that level, see Cluster.reset().  That is a cluster
+before an upgrade, and this is the upgrade:
 
  1. Baseline: all three nodes serve SMB and answer smbcontrol, every
     node runs the stable build, and the level can only be raised to the
@@ -84,7 +85,9 @@ class ClusterRollingUpgradeTests(ClusterUpgradeTest):
             os.environ.get("SAMBA_CLUSTER_RAISE_ON_STABLE") == "yes")
 
         if start != cls.active:
-            cls.cluster.store_active_level(start)
+            # Set up again at start, rather than lowering the level the
+            # stable build already ran at, see Cluster.reset().
+            cls.cluster.reset(level=start)
             cls.set_active(start)
         cls.start_level = format_level(start)
 
