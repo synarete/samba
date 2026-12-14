@@ -710,31 +710,6 @@ class Cluster:
         self.password = None
         self._new_ranges = None
 
-    def store_active_level(self, level):
-        """Make level, a (major, minor) tuple, the active level.
-
-        For a test which starts below the highest level a build offers,
-        or at a level "net clusterlevel upgrade" cannot go to: that
-        always raises to the highest level of the node running it.
-
-        Every Samba process caches the level, and lowering it under a
-        running one is fatal, see cluster_level_activate(), so the Samba
-        daemons of every node are stopped while ctdb stores the record,
-        and started again afterwards.  Every build the nodes run has to
-        support level.
-        """
-        for node in self.nodes:
-            node.stop_samba()
-        try:
-            self._store_level_record(level)
-        finally:
-            for node in self.nodes:
-                node.start_samba()
-        for node in self.nodes:
-            node.wait_for(node.serves_smb,
-                          "%s did not serve SMB after storing the level"
-                          % node)
-
     def smb_conn(self, node):
         """An SMB connection from this process to the test share on node."""
         lp = s3param.get_context()

@@ -21,8 +21,8 @@ its interfaces, so they run against the selftest cluster and, with
 samba.tests.cluster_run, against a real cluster.
 
 Each test class starts with every node on the stable build, at the highest
-cluster functional level that build offers, unless it stores another one
-with Cluster.store_active_level().  upgrade_node() moves one node to the
+cluster functional level that build offers, unless it resets the cluster
+to another one, see Cluster.reset().  upgrade_node() moves one node to the
 build under test, cluster_level_upgrade() raises the level once all nodes
 support it.  The expectations follow the active level, which the class
 keeps in "active": not every release adds a level, so the steps which need
