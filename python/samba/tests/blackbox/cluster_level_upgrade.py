@@ -25,40 +25,30 @@ from 2.0 to 3.0.
 
 For each of them:
 
- 1. Store the starting level, with the Samba daemons of every node
-    stopped, see Cluster.store_active_level().
+ 1. Reset the cluster with every node on the build under test and the
+    starting level stored before any Samba process runs, see
+    Cluster.reset(), as on a cluster set up by older releases.
  2. Check the cluster is at that level, "net clusterlevel upgrade
     --test" and "showall" offer the highest one, smbcontrol reaches
     every node and every node serves SMB.
  3. Raise the level with "net clusterlevel upgrade --apply".
  4. Check the same at the highest level.
 
-Going back to a lower level is fine here, as the build reads the records
-and messages of every level it supports.  A build which offers only one
-level has nothing to raise, and the test is skipped.
+Each starting level gets a freshly reset cluster rather than one whose
+level was lowered again, so no process ever ran above it.  A build which
+offers only one level has nothing to raise, and the test is skipped.
 """
 
-from samba.tests.cluster import ClusterError
+from samba.tests.cluster import Cluster, ClusterError
 from samba.tests.cluster_levels import (
     format_level,
     highest_level,
     lower_levels,
 )
-from samba.tests.cluster_upgrade import ClusterUpgradeTest, critical
+from samba.tests.cluster_upgrade import ClusterUpgradeTest
 
 
 class ClusterLevelUpgradeTests(ClusterUpgradeTest):
-
-    @critical
-    def test_100_every_node_runs_the_build_under_test(self):
-        # With a stable build every node starts on it, see
-        # Cluster.reset(); without one they already run this build.
-        for node in self.nodes:
-            versions = node.running_versions().values()
-            if any(v != self.cluster.new_version for v in versions):
-                self.upgrade_node(node)
-        for node in self.nodes:
-            self.assertNodeBuild(node, new=True)
 
     def test_200_raise_from_each_lower_level(self):
         highest = highest_level(self.new_ranges)
@@ -76,9 +66,11 @@ class ClusterLevelUpgradeTests(ClusterUpgradeTest):
         highest_level_str = format_level(highest)
 
         try:
-            self.cluster.store_active_level(start)
+            self.cluster.reset(build=Cluster.NEW, level=start)
         except ClusterError as e:
             self.fail(str(e))
+        for node in self.nodes:
+            self.assertNodeBuild(node, new=True)
         self.waitForClusterLevel(start_level)
 
         rc, out = self.net("clusterlevel", "upgrade", "--test")
