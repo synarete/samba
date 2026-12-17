@@ -753,8 +753,7 @@ class Cluster:
         waits, for clients in threads of their own, see
         samba.tests.cluster_load.
         """
-        lp = s3param.get_context()
-        lp.load(self.client_conf())
+        lp = self.client_lp
         creds = credentials.Credentials()
         creds.guess(lp)
         creds.set_domain(self.domain)
@@ -905,6 +904,12 @@ class Cluster:
 
         self._new_version = (os.environ.get("SAMBA_CLUSTER_NEW_VERSION")
                              or None)
+
+        # For smb_conn(), loaded only once: it wraps the global parameters
+        # of the process, so loading it again would free strings that a
+        # connection in another thread may still use.
+        self.client_lp = s3param.get_context()
+        self.client_lp.load(self.client_conf())
 
         self.provision()
 
