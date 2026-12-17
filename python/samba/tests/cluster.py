@@ -267,7 +267,7 @@ def run_argv(argv, env=None, cwd=None, input=None):
     p = subprocess.run(argv, env=env, cwd=cwd, input=input,
                        stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT,
-                       text=True, errors="replace")
+                       universal_newlines=True, errors="replace")
     return p.returncode, p.stdout
 
 
@@ -412,7 +412,7 @@ class ClusterNode:
         """
         p = subprocess.run(self.argv_for(command), env=host_env(),
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           text=True, errors="replace")
+                           universal_newlines=True, errors="replace")
         return p.returncode, p.stdout, p.stderr
 
     def shell_popen(self, command, env=None, **kwargs):
