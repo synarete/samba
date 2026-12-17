@@ -11,14 +11,14 @@ point them at a cluster you are willing to lose.
 
 ## What is tested
 
-- **Rolling upgrade under load** (`rolling_upgrade`): all nodes start on
-  the stable build, nodes are drained and upgraded one by one to the new
-  build while an SMB benchmark and a `wbinfo` loop keep running against
-  a node that is not being upgraded, the load is moved before the last
-  node is upgraded, then the cluster functional level is raised. While
-  the builds are mixed, `smbcontrol` messages between every pair of
-  nodes are checked, and `net clusterlevel upgrade` has to refuse to
-  raise the level.
+- **Rolling upgrade under load** (`samba.tests.cfl.rolling_upgrade`):
+  all nodes start on the stable build, nodes are drained and upgraded
+  one by one to the new build while an SMB benchmark and a `wbinfo` loop
+  keep running against a node that is not being upgraded, the load is
+  moved before the last node is upgraded, then the cluster functional
+  level is raised. While the builds are mixed, `smbcontrol` messages
+  between every pair of nodes are checked, and `net clusterlevel
+  upgrade` has to refuse to raise the level.
   At the same time SMB clients run on every node, on the same files:
   each opens a shared file, takes a byte range lock on a region of its
   own, writes, reads back and closes, so the share mode and byte range
@@ -28,11 +28,11 @@ point them at a cluster you are willing to lose.
   load runs across all upgrades and the level change. Every lost
   connection and reconnect is recorded with a timestamp, any other
   error fails the test.
-- **Cross node locking** (`cross_node_locking`): the same file opened
-  from a node of each build, in both orders, and both builds have to
-  read the same opens with `smbstatus --locks --json`.
-- **Raising the cluster level** (`level_upgrade`): only the new build,
-  from each lower level it supports to the highest, under load.
+- **Cross node locking** (`samba.tests.cfl.cross_node_locking`): the same
+  file opened from a node of each build, in both orders, and both builds
+  have to read the same opens with `smbstatus --locks --json`.
+- **Raising the cluster level** (`samba.tests.cfl.raise_level`): only the
+  new build, from each lower level it supports to the highest, under load.
 
 Every failed `wbinfo` call of the load is recorded with a timestamp and
 fails the test.
@@ -76,8 +76,8 @@ build or package set.
 - The stable and the new build as packages, e.g. RPMs or debs of your
   current release and of the release you want to upgrade to. Both have
   to be cluster enabled builds.
-- **JSON support:** `cross_node_locking` reads the opens with
-  `smbstatus --locks --json`, so both builds need JSON support on the
+- **JSON support:** `samba.tests.cfl.cross_node_locking` reads the opens
+  with `smbstatus --locks --json`, so both builds need JSON support on the
   nodes. That's the default, `--with-json` needs
   `jansson-devel`/`libjansson-dev`; a build configured with
   `--without-json` only prints "JSON support not available, please
@@ -313,8 +313,13 @@ installed from packages:
     SAMBA_CLUSTER_JOIN_PASSWORD=... \
         samba-cluster-tests -v
 
-A single test: `samba-cluster-tests -v rolling_upgrade`, `--help` lists
-them. `samba-cluster-tests` is installed with the path to the Python
+`-v` prints every test as it runs. To run only one of the testsuites,
+name it: `samba-cluster-tests -v samba.tests.cfl.rolling_upgrade` runs
+only the rolling upgrade; it needs the same variables and wipes the
+cluster as well. `--help` lists the testsuites, by the names selftest
+gives them.
+
+`samba-cluster-tests` is installed with the path to the Python
 modules of its build, so it also works when a package installs them
 outside of Python's default path. From a build tree of the new build
 (`./configure && make -j`), run `bin/samba-cluster-tests -v` from the
