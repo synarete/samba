@@ -2152,7 +2152,7 @@ def cluster_level_ranges(net_binary):
                              stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL,
-                             text=True, errors="replace",
+                             universal_newlines=True, errors="replace",
                              timeout=60).stdout
     except (OSError, subprocess.TimeoutExpired):
         return []
