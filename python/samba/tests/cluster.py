@@ -243,6 +243,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 
 import samba.tests
@@ -1049,10 +1050,13 @@ class Cluster:
             raise ClusterError("no provisioning data for %s from %s"
                                % (self.netbios_name, node))
 
-        fd = os.open(self.odj_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
-                     0o600)
+        # Renamed into place, so that an interrupted write does not leave
+        # a truncated file behind.
+        tmpfile = self.odj_file + ".tmp"
+        fd = os.open(tmpfile, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(data)
+        os.replace(tmpfile, self.odj_file)
 
     def request_offline_join(self):
         """Join with the provisioning data in odj_file.
@@ -1098,8 +1102,15 @@ class Cluster:
         if rc == 0:
             # The reset hook joined the cluster already.
             return
-        if os.path.exists(self.odj_file) and self.request_offline_join():
-            return
+        if os.path.exists(self.odj_file):
+            try:
+                if self.request_offline_join():
+                    return
+            except ClusterError as e:
+                # E.g. provisioning data for another domain: provision
+                # the account again.
+                sys.stderr.write("ignoring the provisioning data in %s: "
+                                 "%s\n" % (self.odj_file, e))
         self.provision_machine_account()
         if not self.request_offline_join():
             rc, out = self.nodes[0].run(["net", "ads", "testjoin", "-P"])
