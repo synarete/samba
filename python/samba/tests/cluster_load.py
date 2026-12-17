@@ -128,6 +128,9 @@ class LoadClient:
             return False
         self.conn = conn
         self.node = node
+        # The stall check starts again: until the next round, the client
+        # may still wait for its lock, see reconnected_at.
+        self.last_progress = time.time()
         if self.disconnected_since is not None:
             self.load.event(self, node, "reconnected after %.1fs"
                             % (time.time() - self.disconnected_since))
