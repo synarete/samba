@@ -48,7 +48,7 @@ from samba.tests.cluster_levels import (
 from samba.tests.cluster_upgrade import ClusterUpgradeTest
 
 
-class ClusterLevelUpgradeTests(ClusterUpgradeTest):
+class RaiseLevelTests(ClusterUpgradeTest):
 
     def test_200_raise_from_each_lower_level(self):
         highest = highest_level(self.new_ranges)

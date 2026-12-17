@@ -2237,8 +2237,7 @@ if have_cluster_support and have_mixed_cluster_support:
 #
 if have_cluster_support:
     planpythontestsuite("cfl_upgrade",
-                        "samba.tests.blackbox.cluster_level_upgrade",
-                        name="samba3.blackbox.cluster_level_upgrade",
+                        "samba.tests.cfl.raise_level",
                         environ=cfl_ssh_fake_environ)
 
 planpythontestsuite("fileserver_smb1", "samba.tests.smb3unix")
