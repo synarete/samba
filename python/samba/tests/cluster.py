@@ -236,6 +236,7 @@ argv[0] is a bare tool name, taken from $PATH on the node; tests never
 pass a path or a --configfile.
 """
 
+import atexit
 import base64
 import hashlib
 import os
@@ -244,6 +245,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import samba.tests
@@ -716,6 +718,7 @@ class Cluster:
         self.domain = None
         self.username = None
         self.password = None
+        self._authfile = None
         self._new_ranges = None
 
     def smb_conn(self, node):
@@ -778,8 +781,19 @@ class Cluster:
         return "//%s/%s" % (node.name, self.share)
 
     def creds(self):
-        """The -U argument an SMB client takes."""
-        return "-U%s/%s%%%s" % (self.domain, self.username, self.password)
+        """The credentials argument an SMB client takes.
+
+        A file rather than -U, as argv is world readable through ps.
+        mkstemp() makes the file 0600.
+        """
+        if self._authfile is None:
+            fd, path = tempfile.mkstemp(prefix="samba-cluster-tests-")
+            atexit.register(os.unlink, path)
+            with os.fdopen(fd, "w") as f:
+                f.write("username = %s\npassword = %s\ndomain = %s\n"
+                        % (self.username, self.password, self.domain))
+            self._authfile = path
+        return "--authentication-file=%s" % self._authfile
 
     def setup(self):
         # Also checked when the tests are planned, but this is what
