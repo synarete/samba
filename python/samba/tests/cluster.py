@@ -675,21 +675,28 @@ class ClusterNode:
         """The version of the binary the running ctdbd executes.
 
         ctdbd has no --version, but the ctdb tool comes from the same
-        package and reports its own: the same version, as long as ctdbd
-        still runs the installed binary.
+        package and reports its own, a string ctdbd has as well, for its
+        startup message.  So the running ctdbd has the installed version
+        if its binary has that string.  Whether the old binary was
+        replaced on disk does not tell: a test setup may keep it, e.g.
+        the stand-in for ssh of selftest.
         """
         rc, out, _ = self.output("ctdb getpid")
         pid = out.strip()
         if rc != 0 or not pid.isdigit():
             return None
-        # A binary replaced on disk is not the one running.
+        rc, out, _ = self.output("ctdb version")
+        version = out.strip()
+        if rc != 0 or not version:
+            return None
+        # The strings in the binary, which are NUL terminated, one per
+        # line, so that 4.25.1 does not match 4.25.10.
         rc, out, _ = self.output(
-            'exe=$(readlink /proc/%s/exe) && '
-            'case "$exe" in *" (deleted)") exit 1;; esac && '
-            'ctdb version' % pid)
+            "tr '\\0' '\\n' </proc/%s/exe | grep -x -q -F -- %s"
+            % (pid, shlex.quote(version)))
         if rc != 0:
             return None
-        return out.strip() or None
+        return version
 
 
 class Cluster:
