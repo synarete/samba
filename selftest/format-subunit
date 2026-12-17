@@ -20,8 +20,12 @@ parser.add_option("--immediate", action="store_true",
     help="Show failures immediately, don't wait until test run has finished")
 parser.add_option("--prefix", type="string", default=".",
     help="Prefix to write summary to")
+parser.add_option("--show-tests", action="store_true",
+    help="Show each test with its result and duration, implies --immediate")
 
 opts, args = parser.parse_args()
+if opts.show_tests:
+    opts.immediate = True
 
 def handle_sigint(sig, stack):
     sys.exit(0)
@@ -38,7 +42,8 @@ statistics = {
     'TESTS_SKIP': 0,
 }
 
-msg_ops = subunithelper.PlainFormatter(opts.verbose, opts.immediate, statistics)
+msg_ops = subunithelper.PlainFormatter(opts.verbose, opts.immediate, statistics,
+                                       show_tests=opts.show_tests)
 
 expected_ret = subunithelper.parse_results(msg_ops, statistics, sys.stdin)
 

@@ -528,10 +528,15 @@ class PerfFilterOps(unittest.TestResult):
 class PlainFormatter(TestsuiteEnabledTestResult):
 
     def __init__(self, verbose, immediate, statistics,
-                 totaltests=None):
+                 totaltests=None, show_tests=False):
         super(PlainFormatter, self).__init__()
         self.verbose = verbose
         self.immediate = immediate
+        self.show_tests = show_tests
+        # When each running test started, for show_tests.
+        self.test_starts = {}
+        # The test whose line is still waiting for its result.
+        self.open_test_line = None
         self.statistics = statistics
         self.start_time = None
         self.test_output = {}
@@ -573,6 +578,7 @@ class PlainFormatter(TestsuiteEnabledTestResult):
         self.last_time = dt
 
     def start_testsuite(self, name):
+        self._end_test_lines()
         self.index += 1
         self.name = name
 
@@ -598,8 +604,21 @@ class PlainFormatter(TestsuiteEnabledTestResult):
         else:
             sys.stdout.write(out + ": ")
 
+    def _close_test_line(self):
+        if self.open_test_line is not None:
+            sys.stdout.write("\n")
+            self.open_test_line = None
+
+    def _end_test_lines(self):
+        """At a testsuite boundary: the tests still running never ended."""
+        if self.open_test_line is not None:
+            sys.stdout.write("unfinished\n")
+            self.open_test_line = None
+        self.test_starts = {}
+
     def output_msg(self, output):
         if self.verbose:
+            self._close_test_line()
             sys.stdout.write(output)
         elif self.name is not None:
             self.test_output[self.name] += output
@@ -610,6 +629,7 @@ class PlainFormatter(TestsuiteEnabledTestResult):
         pass
 
     def end_testsuite(self, name, result, reason):
+        self._end_test_lines()
         out = ""
         unexpected = False
 
@@ -636,7 +656,35 @@ class PlainFormatter(TestsuiteEnabledTestResult):
         sys.stdout.write(out)
 
     def startTest(self, test):
-        pass
+        if not self.show_tests:
+            return
+        self._close_test_line()
+        self.test_starts[test.id()] = self.last_time
+        sys.stdout.write("  %s ... " % test.id())
+        sys.stdout.flush()
+        self.open_test_line = test.id()
+
+    def _show_test_result(self, testname, result):
+        # A test may be skipped without being started.  Other results
+        # for tests that were not started are errors, which are shown
+        # anyway.
+        if testname not in self.test_starts and result != 'skip':
+            return
+        if self.open_test_line != testname:
+            self._close_test_line()
+            sys.stdout.write("  %s ... " % testname)
+        self.open_test_line = None
+        out = {
+            'success': 'ok',
+            'skip': 'skip',
+            'xfail': 'expected failure',
+            'failure': 'FAILURE',
+            'error': 'ERROR',
+            'uxsuccess': 'UNEXPECTED SUCCESS'}.get(result, result)
+        start = self.test_starts.pop(testname, None)
+        if start is not None and self.last_time is not None:
+            out += " (%s)" % self._format_time(self.last_time - start)
+        sys.stdout.write(out + "\n")
 
     def addSuccess(self, test):
         self.end_test(test.id(), "success", False)
@@ -657,6 +705,9 @@ class PlainFormatter(TestsuiteEnabledTestResult):
         self.end_test(test.id(), "uxsuccess", True)
 
     def end_test(self, testname, result, unexpected, err=None):
+        if self.show_tests:
+            self._show_test_result(testname, result)
+
         if not unexpected:
             self.test_output[self.name] = ""
             if not self.immediate:
