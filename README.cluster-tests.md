@@ -274,6 +274,11 @@ Checked with `testparm -s` after every reset:
         path = /clusterfs/cfl
         read only = no
 
+    [cfl_ca]
+        path = /clusterfs/cfl
+        read only = no
+        continuous availability = yes
+
 - `allow unsafe cluster upgrade = yes`: the nodes run different
   versions during the rolling upgrade.
 - `machine password timeout = 0`: every reset restores the machine
@@ -281,6 +286,7 @@ Checked with `testparm -s` after every reset:
   make that outdated.
 - The share `[cfl]` on the cluster filesystem, writable for the SMB
   user of the tests.
+- The same as `[cfl_ca]`, with `continuous availability = yes`.
 
 The tests join the domain themselves: the machine account is
 provisioned once with `net offlinejoin provision` (the provisioning
