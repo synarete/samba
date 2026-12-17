@@ -2173,7 +2173,7 @@ def cfl_rolling_upgrade_variants():
         return [("", {})]
     variants = []
     for start, raise_on_stable in combinations:
-        suffix = ".from_%s" % format_level(start)
+        suffix = ".start_level_%s" % format_level(start)
         if raise_on_stable:
             suffix += ".raised_on_stable"
         variants.append((suffix, {
@@ -2219,8 +2219,8 @@ if have_cluster_support and have_mixed_cluster_support:
     for suffix, environ in cfl_rolling_upgrade_variants():
         environ = dict(cfl_ssh_fake_environ, **environ)
         planpythontestsuite("cfl_upgrade",
-                            "samba.tests.blackbox.cluster_rolling_upgrade",
-                            name="samba3.blackbox.cluster_rolling_upgrade%s"
+                            "samba.tests.cfl.rolling_upgrade",
+                            name="samba.tests.cfl.rolling_upgrade%s"
                                  % suffix,
                             environ=environ)
 

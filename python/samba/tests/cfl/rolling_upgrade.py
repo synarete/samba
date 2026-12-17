@@ -60,7 +60,7 @@ from samba.tests.cluster_levels import (
 from samba.tests.cluster_upgrade import ClusterUpgradeTest, critical
 
 
-class ClusterRollingUpgradeTests(ClusterUpgradeTest):
+class RollingUpgradeTests(ClusterUpgradeTest):
 
     @classmethod
     def setUpTestData(cls):
