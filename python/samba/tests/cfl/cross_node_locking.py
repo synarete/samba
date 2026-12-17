@@ -70,7 +70,7 @@ def comparable_open(entry, keys):
             if k not in NOT_FROM_THE_RECORD}
 
 
-class ClusterCrossNodeLockingTests(ClusterUpgradeTest):
+class CrossNodeLockingTests(ClusterUpgradeTest):
 
     # The node rolled forward, and one of the two left behind.  The
     # record has to be written and read correctly by both.

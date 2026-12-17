@@ -2226,8 +2226,7 @@ if have_cluster_support and have_mixed_cluster_support:
                                  % suffix,
                             environ=environ)
     planpythontestsuite("cfl_upgrade",
-                        "samba.tests.blackbox.cluster_cross_node_locking",
-                        name="samba3.blackbox.cluster_cross_node_locking",
+                        "samba.tests.cfl.cross_node_locking",
                         environ=cfl_ssh_fake_environ)
 
 planpythontestsuite("fileserver_smb1", "samba.tests.smb3unix")
