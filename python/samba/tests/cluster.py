@@ -1019,6 +1019,9 @@ class Cluster:
         that password, is kept in odj_file on this machine.
         """
         node = self.nodes[0]
+        # Before the account gets a new password that would be lost.
+        os.makedirs(os.path.dirname(os.path.abspath(self.odj_file)),
+                    mode=0o700, exist_ok=True)
         # "net offlinejoin provision" refuses to overwrite savefile, so it
         # goes into a directory of its own.
         rc, out, err = node.output("mktemp -d")
