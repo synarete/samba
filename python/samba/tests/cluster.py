@@ -175,10 +175,12 @@ to
 
 It may do anything else the site needs as well, also with ctdb running,
 e.g. its own shares in the registry or its own join; ctdb is started
-where the hook has not done so.  Then the tests check the
-configuration with "testparm -s", joins the domain with an offline join
-if "net ads testjoin" does not already succeed, and starts the Samba
-daemons.  For example, with the smb.conf for the tests in /srv/cfl here:
+where the hook has not done so.  A Samba tool run with ctdb stores the
+highest level of its build, though, so the tests which start at a lower
+level fail with such a hook, see Cluster.reset().  Then the tests check
+the configuration with "testparm -s", joins the domain with an offline
+join if "net ads testjoin" does not already succeed, and starts the
+Samba daemons.  For example, with the smb.conf for the tests in /srv/cfl here:
 
     #!/bin/sh
     set -e
@@ -1176,17 +1178,30 @@ class Cluster:
     #
 
     def _store_level_record(self, level):
-        """Store level as the active level with ctdb, from node 0."""
+        """Store level as the active level with ctdb, from node 0.
+
+        Only if there is no level yet: otherwise a Samba process ran
+        already, possibly at a higher level.
+        """
         admin = self.nodes[0]
+        key = "0x" + CLUSTER_LEVEL_GLOBAL_KEY.hex()
         value = pack_cluster_level_global(level)
-        for argv in (["ctdb", "attach", CLUSTER_LEVEL_DB, "persistent"],
-                     ["ctdb", "pstore", CLUSTER_LEVEL_DB,
-                      "0x" + CLUSTER_LEVEL_GLOBAL_KEY.hex(),
-                      "0x" + value.hex()]):
-            rc, out = admin.run(argv)
+
+        def run(argv):
+            rc, out, err = admin.output(quote_argv(argv))
             if rc != 0:
-                raise ClusterError("%s on %s failed:\n%s"
-                                   % (" ".join(argv), admin, out))
+                raise ClusterError("%s on %s failed:\n%s%s"
+                                   % (" ".join(argv), admin, out, err))
+            return out
+
+        run(["ctdb", "attach", CLUSTER_LEVEL_DB, "persistent"])
+        # pfetch prints an empty line for a missing record.
+        out = run(["ctdb", "pfetch", CLUSTER_LEVEL_DB, key])
+        if out.strip():
+            raise ClusterError("%s has a cluster level already, did "
+                               "SAMBA_CLUSTER_RESET_HOOK run Samba?"
+                               % CLUSTER_LEVEL_DB)
+        run(["ctdb", "pstore", CLUSTER_LEVEL_DB, key, "0x" + value.hex()])
 
     def reset(self, build=STABLE, level=None):
         """Every node on build, by default the stable one, in a cluster set
