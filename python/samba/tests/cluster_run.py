@@ -32,7 +32,7 @@ Cluster.client_binary().
 
 Each test module gets the cluster reset before it runs.  The rolling
 upgrade starts at the lowest level both builds support, or at
-SAMBA_CLUSTER_START_LEVEL, see samba.tests.blackbox.cluster_rolling_upgrade.
+SAMBA_CLUSTER_START_LEVEL, see samba.tests.cfl.rolling_upgrade.
 """
 
 import argparse
@@ -40,11 +40,12 @@ import os
 import sys
 import unittest
 
-TESTS = {
-    "rolling_upgrade": "samba.tests.blackbox.cluster_rolling_upgrade",
-    "cross_node_locking": "samba.tests.blackbox.cluster_cross_node_locking",
-    "level_upgrade": "samba.tests.blackbox.cluster_level_upgrade",
-}
+# By the names selftest gives the testsuites.
+TESTS = [
+    "samba.tests.cfl.rolling_upgrade",
+    "samba.tests.cfl.cross_node_locking",
+    "samba.tests.cfl.raise_level",
+]
 
 
 def main(argv=None):
@@ -53,13 +54,14 @@ def main(argv=None):
         description="Run the cluster tests against the cluster the "
                     "SAMBA_CLUSTER_* variables describe.  This wipes "
                     "the cluster.")
-    parser.add_argument("tests", nargs="*", metavar="TEST",
-                        help="%s, or a test name unittest understands; "
-                             "all of the first by default"
-                             % ", ".join(TESTS))
+    parser.add_argument("tests", nargs="*", metavar="TESTSUITE",
+                        help="%s; all by default" % ", ".join(TESTS))
     parser.add_argument("-v", "--verbose", action="store_true",
                         help="list every test as it runs")
     opts = parser.parse_args(argv)
+    unknown = [t for t in opts.tests if t not in TESTS]
+    if unknown:
+        parser.error("unknown testsuite: %s" % ", ".join(unknown))
 
     # Cluster.setup() checks this as well, but say so before loading
     # anything.
@@ -68,8 +70,7 @@ def main(argv=None):
                      "SAMBA_CLUSTER_DESTRUCTIVE=yes if you really want "
                      "that")
 
-    names = [TESTS.get(t, t) for t in opts.tests] or list(TESTS.values())
-    suite = unittest.defaultTestLoader.loadTestsFromNames(names)
+    suite = unittest.defaultTestLoader.loadTestsFromNames(opts.tests or TESTS)
     result = unittest.TextTestRunner(verbosity=2 if opts.verbose else 1,
                                      buffer=False).run(suite)
     return 0 if result.wasSuccessful() else 1
