@@ -21,8 +21,8 @@ This allows running the existing cluster tests, unchanged, against
 downstream packages on a downstream cluster.  Hand it three machines
 with ctdb configured and helpers which install one of two builds on a
 node, start and stop its services and reset the cluster, and the same
-samba.tests.blackbox.cluster_* tests that gate upstream will drive a
-rolling upgrade across them.
+samba.tests.cfl tests that gate upstream will drive a rolling upgrade
+across them.
 
 The site sets up the cluster as it needs it, the helpers do whatever is
 site specific: how packages are installed, how services are started and
