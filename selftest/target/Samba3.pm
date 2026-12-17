@@ -4888,6 +4888,8 @@ while : ; do
 
 	wait "$pid"
 	rc=$?
+	# Gone, so the pid may be reused: nothing to pass a signal on to.
+	pid=
 
 	if [ ! -e "$state/$name.respawn" ]; then
 		exit $rc
