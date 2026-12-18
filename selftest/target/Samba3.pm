@@ -563,7 +563,7 @@ sub setup_clustered_samba
 		if (grep { m{^bin/shared(/private)?$} }
 		    split(/:/, $ENV{LD_LIBRARY_PATH} // "")) {
 			warn("a mixed version cluster needs a build with " .
-			     "rpath, not --disable-rpath-build\n");
+			     "rpath, not --disable-rpath\n");
 			return undef;
 		}
 
