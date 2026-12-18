@@ -321,7 +321,9 @@ installed from packages:
 name it: `samba-cluster-tests -v samba.tests.cfl.rolling_upgrade` runs
 only the rolling upgrade; it needs the same variables and wipes the
 cluster as well. `--help` lists the testsuites, by the names selftest
-gives them.
+gives them. Selftest runs the rolling upgrade once for each start level
+and adds it to the name, e.g. `.start_level_1.0`; here
+`SAMBA_CLUSTER_START_LEVEL` picks it.
 
 `samba-cluster-tests` is installed with the path to the Python
 modules of its build, so it also works when a package installs them
