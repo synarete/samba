@@ -5172,8 +5172,14 @@ samba_stop()
 		#
 		touch "$state/$d.respawn"
 		kill -TERM "$pid" 2>/dev/null
+
+		#
+		# Wait for its whole process group, which respawn.sh gives
+		# it: smbd exits without waiting for its children, which may
+		# still be closing their opens in the databases.
+		#
 		wait_for "$timeout" "$d on node $pnn to exit" \
-			sh -c "! kill -0 $pid 2>/dev/null" || return 1
+			sh -c "! kill -0 -- -$pid 2>/dev/null" || return 1
 	done
 }
 
