@@ -52,11 +52,8 @@
 		services and reset the cluster are described by
 		environment variables, see ENVIRONMENT.</para>
 
-	<para>Without arguments all tests run,
-		<command>--help</command> lists their names. A test may
-		also be any name unittest understands, for example a
-		test class or method of a module below
-		<command>samba.tests.blackbox</command>.</para>
+	<para>Without arguments all testsuites run,
+		<command>--help</command> lists their names.</para>
 </refsect1>
 
 
