@@ -367,6 +367,8 @@ def parse_ctdb_nodestatus(out):
 
     The flags are returned in upper case, like "ctdb nodestatus" prints
     them, e.g. {"STOPPED", "INACTIVE"}, or {"OK"} without any flag.
+    PartiallyOnline is left out: it says that some of the node's public
+    interfaces are down, not that the node is unusable.
     """
     header = None
     for line in out.splitlines():
@@ -383,7 +385,8 @@ def parse_ctdb_nodestatus(out):
         if row.get("ThisNode") != "Y":
             continue
         flags = {name.upper() for name, value in row.items()
-                 if name not in ("Node", "IP", "ThisNode") and value == "1"}
+                 if name not in ("Node", "IP", "PartiallyOnline", "ThisNode")
+                 and value == "1"}
         return flags or {"OK"}
     return None
 
