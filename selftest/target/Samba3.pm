@@ -4883,6 +4883,20 @@ sub provision_ctdb($$$$$)
 	mkdir ($prefix, 0777);
 
 	print "CREATE CTDB TEST ENVIRONMENT in '$prefix'...\n";
+
+	#
+	# A ctdbd of an earlier run which ended without teardown does not
+	# always go away with it: one that selftest/cfl_ssh_fake.sh
+	# restarted reads /dev/null, not selftest's pipe. Its pid file goes
+	# with the rm below, so stop it now.
+	#
+	foreach my $node_prefix (glob("$prefix/node.*")) {
+		my ($i) = ($node_prefix =~ m{/node\.(\d+)$});
+		next unless (defined($i));
+		kill_node_leftover("ctdbd", "$node_prefix/run/ctdbd.pid", 0,
+				   $i, $node_prefix);
+	}
+
 	#
 	# ctdb/tests/scripts/common.sh installs the event scripts with
 	# "cp -pr", which keeps the mode of the source tree. A task which
