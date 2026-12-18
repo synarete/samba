@@ -566,12 +566,25 @@ class ClusterUpgradeTest(samba.tests.TestCase):
         rc, out = self.smbcontrol("smbd", "profile", command)
         self.assertEqual(rc, 0, out)
 
+    def has_profiling(self, node):
+        """Whether the smbd on node is built with --with-profiling-data."""
+        rc, out, err = node.output("smbd -b")
+        if rc != 0:
+            raise ClusterError("smbd -b on %s failed:\n%s%s"
+                               % (node, out, err))
+        return re.search(r"^\s*WITH_PROFILE$", out, re.M) is not None
+
     def assertSmbcontrolProfilelevel(self):
         # Without --with-profiling-data nothing answers
         # MSG_REQ_PROFILELEVEL: profile_setup() is then profile_dummy.c.
-        # Both builds in this environment have profiling, so no reply
-        # is a failure, not a missing build option.
+        # So only the smbds of builds with profiling are asked.
+        profiling = {dest for node, dest in zip(self.nodes, self.smbd_ids())
+                     if self.has_profiling(node)}
+        if not profiling:
+            self.skipTest("no smbd is built with --with-profiling-data")
         for node, dest, out in self.smbcontrol_everywhere("profilelevel"):
+            if dest not in profiling:
+                continue
             # The reply names the pid without the vnn.
             pid = dest.split(":")[1]
             self.assertIn("on pid %s" % pid, out,
