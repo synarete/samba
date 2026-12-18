@@ -82,6 +82,10 @@ build or package set.
   `jansson-devel`/`libjansson-dev`; a build configured with
   `--without-json` only prints "JSON support not available, please
   install lib Jansson" for `--json`.
+- **Profiling:** the rolling upgrade asks each smbd for its profile
+  level with `smbcontrol profilelevel`. Only a build configured with
+  `--with-profiling-data` answers, the check is skipped for nodes whose
+  `smbd -b` has no `WITH_PROFILE`.
 
 ## The three helpers
 
