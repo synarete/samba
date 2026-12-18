@@ -516,11 +516,10 @@ class ClusterNode:
 
         False if the cluster has none.
         """
-        rc, out = self.run(["ctdb", "pnn"])
-        match = re.search(r"(\d+)", out)
-        if rc != 0 or match is None:
+        rc, out, _ = self.output("ctdb pnn")
+        pnn = out.strip()
+        if rc != 0 or not pnn.isdigit():
             return True
-        pnn = match.group(1)
         rc, out = self.run(["ctdb", "-X", "ip"])
         if rc != 0:
             return True
