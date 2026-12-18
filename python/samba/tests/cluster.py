@@ -268,8 +268,16 @@ class ClusterError(Exception):
 
 
 def run_argv(argv, env=None, cwd=None, input=None):
-    """Run argv, return (returncode, stdout and stderr together)."""
-    p = subprocess.run(argv, env=env, cwd=cwd, input=input,
+    """Run argv, return (returncode, stdout and stderr together).
+
+    Without input, stdin is /dev/null: ssh and the site helpers must not
+    read the terminal of the test run.
+    """
+    if input is None:
+        stdin = {"stdin": subprocess.DEVNULL}
+    else:
+        stdin = {"input": input}
+    p = subprocess.run(argv, env=env, cwd=cwd, **stdin,
                        stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT,
                        universal_newlines=True, errors="replace")
@@ -416,6 +424,7 @@ class ClusterNode:
         print warnings there.
         """
         p = subprocess.run(self.argv_for(command), env=host_env(),
+                           stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            universal_newlines=True, errors="replace")
         return p.returncode, p.stdout, p.stderr
