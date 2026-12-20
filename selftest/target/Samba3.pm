@@ -766,7 +766,7 @@ $member_options
 [cfl_ca]
 	path = $args{prefix}/shared
 	read only = no
-	vfs objects =
+	vfs objects = acl_xattr xattr_tdb
 	create mask = 0777
 	directory mask = 0777
 	continuous availability = yes
