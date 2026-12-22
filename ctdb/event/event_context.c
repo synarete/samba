@@ -27,7 +27,7 @@
 #include "lib/util/dlinklist.h"
 
 #include "common/logging.h"
-#include "common/run_event.h"
+#include "event/run_event.h"
 #include "common/path.h"
 
 #include "event/event_private.h"
@@ -286,6 +286,7 @@ static int eventd_component_add(struct event_context *eventd,
 			     eventd->run_proc_ctx,
 			     comp->path,
 			     eventd->debug_script,
+			     comp->name,
 			     &comp->run_ctx);
 	if (ret != 0) {
 		talloc_free(comp);

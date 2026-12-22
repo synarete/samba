@@ -537,9 +537,24 @@ static NTSTATUS smbXsrv_open_global_allocate(
 
 static int smbXsrv_open_destructor(struct smbXsrv_open *op)
 {
+	NTTIME now = op->global->disconnect_time;
 	NTSTATUS status;
 
-	status = smbXsrv_open_close(op, 0);
+	if (now == 0) {
+		struct timeval tv = timeval_current();
+
+		/*
+		 * A durable record stored without a disconnect time starts its
+		 * timeout now. For a persistent handle left behind by a
+		 * crashed smbd, this delays its cleanup by up to one timeout.
+		 * Passing 0 instead would leave the record looking expired to
+		 * smbXsrv_open_cleanup_fn() and make scavenger_add_timer()
+		 * complain.
+		 */
+		now = timeval_to_nttime(&tv);
+	}
+
+	status = smbXsrv_open_close(op, now);
 	if (!NT_STATUS_IS_OK(status)) {
 		DEBUG(0, ("smbXsrv_open_destructor: "
 			  "smbXsrv_open_close() failed - %s\n",
@@ -1127,6 +1142,8 @@ NTSTATUS smb2srv_open_lookup(struct smbXsrv_connection *conn,
  *
  * 3. There is a record in the cache with a valid open_persistent_id:
  *    => We lookup the existing global open by open_persistent_id
+ *    => Without the replay flag we return NT_STATUS_DUPLICATE_OBJECTID
+ *       (see [MS-SMB2] 3.3.5.9.10).
  *    => We lookup a matching local open and return NT_STATUS_OK together
  *       with the smbXsrv_open if one is found
  *       This is the successful CREATE-replay case in the same process
@@ -1249,6 +1266,13 @@ NTSTATUS smb2srv_open_lookup_replay_cache(struct smbXsrv_connection *conn,
 			  open_global_id, create_guid_str, name);
 		TALLOC_FREE(frame);
 		return status;
+	}
+
+	if (!replay_operation) {
+		DBG_DEBUG("Create GUID [%s] reused without replay flag\n",
+			  create_guid_str);
+		TALLOC_FREE(frame);
+		return NT_STATUS_DUPLICATE_OBJECTID;
 	}
 
 	if (CHECK_DEBUGLVL(DBGLVL_DEBUG)) {

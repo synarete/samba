@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+#
+# Run the cluster tests against a real cluster
+#
+# Copyright (C) Stefan Metzmacher 2026
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+"""Run the cluster tests against a real cluster
+
+The same as "python3 -m samba.tests.cluster_run", but installed with
+the path to the Python modules of this build, so it also works when
+they are installed outside of Python's default path. The cluster is
+described by the SAMBA_CLUSTER_* variables, see README.cluster-tests.md
+and samba.tests.cluster. This wipes the cluster.
+
+In the build tree, run it as bin/samba-cluster-tests from the top
+directory.
+"""
+
+import sys
+
+# Find right direction when running from source tree
+sys.path.insert(0, "bin/python")
+
+import os
+
+os.environ["PYTHONUNBUFFERED"] = "1"
+
+from samba.tests.cluster_run import main
+
+sys.exit(main(prog="samba-cluster-tests"))

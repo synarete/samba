@@ -31,9 +31,9 @@
 
 #include "common/logging.h"
 #include "common/run_proc.h"
-#include "common/event_script.h"
+#include "event/event_script.h"
 
-#include "common/run_event.h"
+#include "event/run_event.h"
 
 /*
  * Utility functions
@@ -156,6 +156,7 @@ struct run_event_context {
 	struct run_proc_context *run_proc_ctx;
 	const char *script_dir;
 	const char *debug_prog;
+	const char *component;
 	bool debug_running;
 
 	struct tevent_queue *queue;
@@ -163,9 +164,11 @@ struct run_event_context {
 	bool monitor_running;
 };
 
-
-int run_event_init(TALLOC_CTX *mem_ctx, struct run_proc_context *run_proc_ctx,
-		   const char *script_dir, const char *debug_prog,
+int run_event_init(TALLOC_CTX *mem_ctx,
+		   struct run_proc_context *run_proc_ctx,
+		   const char *script_dir,
+		   const char *debug_prog,
+		   const char *component,
 		   struct run_event_context **out)
 {
 	struct run_event_context *run_ctx;
@@ -200,6 +203,14 @@ int run_event_init(TALLOC_CTX *mem_ctx, struct run_proc_context *run_proc_ctx,
 	if (debug_prog != NULL) {
 		run_ctx->debug_prog = talloc_strdup(run_ctx, debug_prog);
 		if (run_ctx->debug_prog == NULL) {
+			talloc_free(run_ctx);
+			return ENOMEM;
+		}
+	}
+
+	if (component != NULL) {
+		run_ctx->component = talloc_strdup(run_ctx, component);
+		if (run_ctx->component == NULL) {
 			talloc_free(run_ctx);
 			return ENOMEM;
 		}
@@ -397,19 +408,42 @@ static int debug_args(TALLOC_CTX *mem_ctx, const char *path,
 	return 0;
 }
 
-static void debug_log(int loglevel, const char *output, const char *log_prefix)
+/*
+ * Output is logged with <component>/<name>, except for the legacy
+ * component (backward compatibility)
+ */
+static const char *run_event_log_prefix(struct run_event_context *run_ctx)
 {
+	if (run_ctx->component == NULL ||
+	    strcmp(run_ctx->component, "legacy") == 0)
+	{
+		return NULL;
+	}
+
+	return run_ctx->component;
+}
+
+static void debug_log(int loglevel,
+		      const char *output,
+		      const char *log_prefix,
+		      const char *name)
+{
+	const char *sep = (log_prefix != NULL) ? "/" : "";
 	char *line, *s;
+
+	if (log_prefix == NULL) {
+		log_prefix = "";
+	}
 
 	s = strdup(output);
 	if (s == NULL) {
-		DEBUG(loglevel, ("%s: %s\n", log_prefix, output));
+		DEBUG(loglevel, ("%s%s%s: %s\n", log_prefix, sep, name, output));
 		return;
 	}
 
 	line = strtok(s, "\n");
 	while (line != NULL) {
-		DEBUG(loglevel, ("%s: %s\n", log_prefix, line));
+		DEBUG(loglevel, ("%s%s%s: %s\n", log_prefix, sep, name, line));
 		line = strtok(NULL, "\n");
 	}
 	free(s);
@@ -441,19 +475,19 @@ static struct tevent_req *run_debug_send(TALLOC_CTX *mem_ctx,
 	state->run_ctx = run_ctx;
 	state->pid = pid;
 
-	debug_prog = run_event_debug_prog(run_ctx);
-	if (debug_prog == NULL) {
-		tevent_req_done(req);
-		return tevent_req_post(req, ev);
-	}
-
-	if (run_ctx->debug_running) {
-		tevent_req_done(req);
-		return tevent_req_post(req, ev);
-	}
-
 	if (pid == -1) {
 		D_DEBUG("Event script terminated, nothing to debug\n");
+		tevent_req_done(req);
+		return tevent_req_post(req, ev);
+	}
+
+	/*
+	 * Debugging terminates the timed out script.  If it can't be
+	 * debugged, terminate it now, so it doesn't keep running.
+	 */
+	debug_prog = run_event_debug_prog(run_ctx);
+	if (debug_prog == NULL || run_ctx->debug_running) {
+		kill(-pid, SIGKILL);
 		tevent_req_done(req);
 		return tevent_req_post(req, ev);
 	}
@@ -461,6 +495,7 @@ static struct tevent_req *run_debug_send(TALLOC_CTX *mem_ctx,
 	ret = debug_args(state, debug_prog, event_str, pid, &argv);
 	if (ret != 0) {
 		D_ERR("debug_args() failed\n");
+		kill(-pid, SIGKILL);
 		tevent_req_error(req, ret);
 		return tevent_req_post(req, ev);
 	}
@@ -471,6 +506,7 @@ static struct tevent_req *run_debug_send(TALLOC_CTX *mem_ctx,
 	subreq = run_proc_send(state, ev, run_event_run_proc_context(run_ctx),
 			       debug_prog, argv, -1, tevent_timeval_zero());
 	if (tevent_req_nomem(subreq, req)) {
+		kill(-pid, SIGKILL);
 		return tevent_req_post(req, ev);
 	}
 	tevent_req_set_callback(subreq, run_debug_done, req);
@@ -487,7 +523,7 @@ static void run_debug_done(struct tevent_req *subreq)
 		subreq, struct tevent_req);
 	struct run_debug_state *state = tevent_req_data(
 		req, struct run_debug_state);
-	char *output;
+	char *output = NULL;
 	int ret;
 	bool status;
 
@@ -501,11 +537,11 @@ static void run_debug_done(struct tevent_req *subreq)
 
 	/* Log output */
 	if (output != NULL) {
-		debug_log(DEBUG_ERR, output, "event_debug");
+		debug_log(DEBUG_ERR, output, NULL, "event_debug");
 		talloc_free(output);
 	}
 
-	kill(-state->pid, SIGTERM);
+	kill(-state->pid, SIGKILL);
 	tevent_req_done(req);
 }
 
@@ -752,7 +788,10 @@ static void run_event_next_script(struct tevent_req *subreq)
 
 	/* Log output */
 	if (script->output != NULL) {
-		debug_log(DEBUG_ERR, script->output, script->name);
+		debug_log(DEBUG_ERR,
+			  script->output,
+			  run_event_log_prefix(state->run_ctx),
+			  script->name);
 	}
 
 	D_DEBUG("Script %s finished sig=%d, err=%d, status=%d\n",
@@ -768,6 +807,14 @@ static void run_event_next_script(struct tevent_req *subreq)
 		if (! state->continue_on_failure) {
 			run_event_fail(req, script, pid);
 			return;
+		}
+
+		/*
+		 * run_proc leaves a timed out script running, so it
+		 * can be debugged.  Debugging also terminates it.
+		 */
+		if (script->summary == -ETIMEDOUT && pid != -1) {
+			run_event_debug(req, pid);
 		}
 	}
 
@@ -825,6 +872,7 @@ static void run_event_debug(struct tevent_req *req, pid_t pid)
 	if (subreq == NULL) {
 		/* If run debug fails, it's not an error */
 		D_NOTICE("Failed to run event debug\n");
+		kill(-pid, SIGKILL);
 		return;
 	}
 	tevent_req_set_callback(subreq, run_event_debug_done, NULL);
@@ -862,4 +910,3 @@ bool run_event_recv(struct tevent_req *req, int *perr,
 	}
 	return true;
 }
-

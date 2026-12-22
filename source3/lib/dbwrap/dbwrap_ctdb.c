@@ -145,8 +145,10 @@ static NTSTATUS tdb_error_to_ntstatus(struct tdb_context *tdb)
 }
 
 struct db_ctdb_ltdb_parse_state {
-	void (*parser)(TDB_DATA key, struct ctdb_ltdb_header *header,
-		       TDB_DATA data, void *private_data);
+	void (*parser)(TDB_DATA key,
+		       const struct ctdb_ltdb_header *header,
+		       TDB_DATA data,
+		       void *private_data);
 	void *private_data;
 };
 
@@ -155,23 +157,29 @@ static int db_ctdb_ltdb_parser(TDB_DATA key, TDB_DATA data,
 {
 	struct db_ctdb_ltdb_parse_state *state =
 		(struct db_ctdb_ltdb_parse_state *)private_data;
+	struct ctdb_ltdb_header header = {};
+	int ret;
 
-	if (data.dsize < sizeof(struct ctdb_ltdb_header)) {
+	/*
+	 * data.dptr points into the tdb mmap behind the key, the header
+	 * is not necessarily aligned. ctdb_ltdb_header_extract() copies it.
+	 */
+	ret = ctdb_ltdb_header_extract(&data, &header);
+	if (ret != 0) {
 		return -1;
 	}
 
-	state->parser(
-		key, (struct ctdb_ltdb_header *)data.dptr,
-		make_tdb_data(data.dptr + sizeof(struct ctdb_ltdb_header),
-			      data.dsize - sizeof(struct ctdb_ltdb_header)),
-		state->private_data);
+	state->parser(key, &header, data, state->private_data);
 	return 0;
 }
 
 static NTSTATUS db_ctdb_ltdb_parse(
-	struct db_ctdb_ctx *db, TDB_DATA key,
-	void (*parser)(TDB_DATA key, struct ctdb_ltdb_header *header,
-		       TDB_DATA data, void *private_data),
+	struct db_ctdb_ctx *db,
+	TDB_DATA key,
+	void (*parser)(TDB_DATA key,
+		       const struct ctdb_ltdb_header *header,
+		       TDB_DATA data,
+		       void *private_data),
 	void *private_data)
 {
 	struct db_ctdb_ltdb_parse_state state;
@@ -194,14 +202,15 @@ static NTSTATUS db_ctdb_ltdb_parse(
  */
 static NTSTATUS db_ctdb_ltdb_store(struct db_ctdb_ctx *db,
 				   TDB_DATA key,
-				   struct ctdb_ltdb_header *header,
-				   const TDB_DATA *dbufs, int num_dbufs)
+				   const struct ctdb_ltdb_header *header,
+				   const TDB_DATA *dbufs,
+				   int num_dbufs)
 {
 	TDB_DATA recs[num_dbufs+1];
 	int ret;
 
-	recs[0] = (TDB_DATA) { .dptr = (uint8_t *)header,
-			       .dsize = sizeof(struct ctdb_ltdb_header) };
+	recs[0] = (TDB_DATA){.dptr = discard_const_p(uint8_t, header),
+			     .dsize = sizeof(struct ctdb_ltdb_header)};
 	memcpy(&recs[1], dbufs, sizeof(TDB_DATA) * num_dbufs);
 
 	ret = tdb_storev(db->wtdb->tdb, key, recs, num_dbufs + 1, TDB_REPLACE);
@@ -329,10 +338,12 @@ done:
 /*
   form a ctdb_rec_data record from a key/data pair
  */
-static struct ctdb_rec_data_old *db_ctdb_marshall_record(TALLOC_CTX *mem_ctx, uint32_t reqid,
-						  TDB_DATA key,
-						  struct ctdb_ltdb_header *header,
-						  TDB_DATA data)
+static struct ctdb_rec_data_old *db_ctdb_marshall_record(
+	TALLOC_CTX *mem_ctx,
+	uint32_t reqid,
+	TDB_DATA key,
+	const struct ctdb_ltdb_header *header,
+	TDB_DATA data)
 {
 	size_t length;
 	struct ctdb_rec_data_old *d;
@@ -356,19 +367,20 @@ static struct ctdb_rec_data_old *db_ctdb_marshall_record(TALLOC_CTX *mem_ctx, ui
 
 
 /* helper function for marshalling multiple records */
-static struct ctdb_marshall_buffer *db_ctdb_marshall_add(TALLOC_CTX *mem_ctx,
-					       struct ctdb_marshall_buffer *m,
-					       uint32_t db_id,
-					       uint32_t reqid,
-					       TDB_DATA key,
-					       struct ctdb_ltdb_header *header,
-					       TDB_DATA data)
+static struct ctdb_marshall_buffer *db_ctdb_marshall_add(
+	TALLOC_CTX *mem_ctx,
+	struct ctdb_marshall_buffer *m,
+	uint32_t db_id,
+	uint32_t reqid,
+	TDB_DATA key,
+	const struct ctdb_ltdb_header *header,
+	TDB_DATA data)
 {
 	struct ctdb_rec_data_old *r;
 	size_t m_size, r_size;
 	struct ctdb_marshall_buffer *m2 = NULL;
 
-	r = db_ctdb_marshall_record(talloc_tos(), reqid, key, header, data);
+	r = db_ctdb_marshall_record(mem_ctx, reqid, key, header, data);
 	if (r == NULL) {
 		talloc_free(m);
 		return NULL;
@@ -412,41 +424,24 @@ static TDB_DATA db_ctdb_marshall_finish(struct ctdb_marshall_buffer *m)
 }
 
 /*
-   loop over a marshalling buffer
-
-     - pass r==NULL to start
-     - loop the number of times indicated by m->count
-*/
-static struct ctdb_rec_data_old *db_ctdb_marshall_loop_next_key(
-	struct ctdb_marshall_buffer *m, struct ctdb_rec_data_old *r, TDB_DATA *key)
+ * Call fn for each record in a marshall buffer. The records are not
+ * padded, so they can't be accessed as struct ctdb_rec_data_old.
+ * ctdb_rec_buffer_traverse() copies the fields out. fn gets the
+ * header as part of data.
+ */
+static int db_ctdb_marshall_traverse(struct ctdb_marshall_buffer *m,
+				     ctdb_rec_parser_func_t fn,
+				     void *private_data)
 {
-	if (r == NULL) {
-		r = (struct ctdb_rec_data_old *)&m->data[0];
-	} else {
-		r = (struct ctdb_rec_data_old *)(r->length + (uint8_t *)r);
-	}
+	struct ctdb_rec_buffer recbuf = {
+		.db_id = m->db_id,
+		.count = m->count,
+		.buf = m->data,
+		.buflen = talloc_get_size(m) -
+			  offsetof(struct ctdb_marshall_buffer, data),
+	};
 
-	key->dptr   = &r->data[0];
-	key->dsize  = r->keylen;
-	return r;
-}
-
-static bool db_ctdb_marshall_buf_parse(
-	struct ctdb_rec_data_old *r, uint32_t *reqid,
-	struct ctdb_ltdb_header **header, TDB_DATA *data)
-{
-	if (r->datalen < sizeof(struct ctdb_ltdb_header)) {
-		return false;
-	}
-
-	*reqid = r->reqid;
-
-	data->dptr  = &r->data[r->keylen] + sizeof(struct ctdb_ltdb_header);
-	data->dsize = r->datalen - sizeof(struct ctdb_ltdb_header);
-
-	*header = (struct ctdb_ltdb_header *)&r->data[r->keylen];
-
-	return true;
+	return ctdb_rec_buffer_traverse(&recbuf, fn, private_data);
 }
 
 /**
@@ -536,16 +531,44 @@ static int db_ctdb_transaction_start(struct db_context *db)
 	return 0;
 }
 
+struct parse_newest_in_marshall_buffer_state {
+	TDB_DATA key;
+	bool found;
+	TDB_DATA data;
+};
+
+static int parse_newest_in_marshall_buffer_fn(uint32_t reqid,
+					      struct ctdb_ltdb_header *header,
+					      TDB_DATA key,
+					      TDB_DATA data,
+					      void *private_data)
+{
+	struct parse_newest_in_marshall_buffer_state *state = private_data;
+	bool equal;
+
+	equal = tdb_data_equal(key, state->key);
+	if (equal) {
+		state->found = true;
+		state->data = data;
+	}
+	return 0;
+}
+
 static bool parse_newest_in_marshall_buffer(
-	struct ctdb_marshall_buffer *buf, TDB_DATA key,
-	void (*parser)(TDB_DATA key, struct ctdb_ltdb_header *header,
-		       TDB_DATA data, void *private_data),
+	struct ctdb_marshall_buffer *buf,
+	TDB_DATA key,
+	void (*parser)(TDB_DATA key,
+		       const struct ctdb_ltdb_header *header,
+		       TDB_DATA data,
+		       void *private_data),
 	void *private_data)
 {
-	struct ctdb_rec_data_old *rec = NULL;
-	struct ctdb_ltdb_header *h = NULL;
-	TDB_DATA data;
-	uint32_t i;
+	struct parse_newest_in_marshall_buffer_state state = {
+		.key = key,
+	};
+	struct ctdb_ltdb_header header = {};
+	TDB_DATA data = {};
+	int ret;
 
 	if (buf == NULL) {
 		return false;
@@ -554,34 +577,27 @@ static bool parse_newest_in_marshall_buffer(
 	/*
 	 * Walk the list of records written during this
 	 * transaction. If we want to read one we have already
-	 * written, return the last written sample. Thus we do not do
-	 * a "break;" for the first hit, this record might have been
+	 * written, return the last written sample. Thus we do not
+	 * stop at the first hit, this record might have been
 	 * overwritten later.
 	 */
-
-	for (i=0; i<buf->count; i++) {
-		TDB_DATA tkey;
-		uint32_t reqid;
-
-		rec = db_ctdb_marshall_loop_next_key(buf, rec, &tkey);
-		if (rec == NULL) {
-			return false;
-		}
-
-		if (!tdb_data_equal(key, tkey)) {
-			continue;
-		}
-
-		if (!db_ctdb_marshall_buf_parse(rec, &reqid, &h, &data)) {
-			return false;
-		}
+	ret = db_ctdb_marshall_traverse(buf,
+					parse_newest_in_marshall_buffer_fn,
+					&state);
+	if (ret != 0) {
+		return false;
 	}
-
-	if (h == NULL) {
+	if (!state.found) {
 		return false;
 	}
 
-	parser(key, h, data, private_data);
+	data = state.data;
+	ret = ctdb_ltdb_header_extract(&data, &header);
+	if (ret != 0) {
+		return false;
+	}
+
+	parser(key, &header, data, private_data);
 
 	return true;
 }
@@ -593,8 +609,10 @@ struct pull_newest_from_marshall_buffer_state {
 };
 
 static void pull_newest_from_marshall_buffer_parser(
-	TDB_DATA key, struct ctdb_ltdb_header *header,
-	TDB_DATA data, void *private_data)
+	TDB_DATA key,
+	const struct ctdb_ltdb_header *header,
+	TDB_DATA data,
+	void *private_data)
 {
 	struct pull_newest_from_marshall_buffer_state *state =
 		(struct pull_newest_from_marshall_buffer_state *)private_data;
@@ -840,8 +858,10 @@ static NTSTATUS db_ctdb_delete_transaction(struct db_record *rec)
 }
 
 static void db_ctdb_fetch_db_seqnum_parser(
-	TDB_DATA key, struct ctdb_ltdb_header *header,
-	TDB_DATA data, void *private_data)
+	TDB_DATA key,
+	const struct ctdb_ltdb_header *header,
+	TDB_DATA data,
+	void *private_data)
 {
 	uint64_t *seqnum = (uint64_t *)private_data;
 
@@ -1831,9 +1851,10 @@ struct db_ctdb_parse_record_state {
 	useconds_t sleep_time;
 };
 
-static void db_ctdb_parse_record_parser(
-	TDB_DATA key, struct ctdb_ltdb_header *header,
-	TDB_DATA data, void *private_data)
+static void db_ctdb_parse_record_parser(TDB_DATA key,
+					const struct ctdb_ltdb_header *header,
+					TDB_DATA data,
+					void *private_data)
 {
 	struct db_ctdb_parse_record_state *state =
 		(struct db_ctdb_parse_record_state *)private_data;
@@ -1841,8 +1862,10 @@ static void db_ctdb_parse_record_parser(
 }
 
 static void db_ctdb_parse_record_parser_nonpersistent(
-	TDB_DATA key, struct ctdb_ltdb_header *header,
-	TDB_DATA data, void *private_data)
+	TDB_DATA key,
+	const struct ctdb_ltdb_header *header,
+	TDB_DATA data,
+	void *private_data)
 {
 	struct db_ctdb_parse_record_state *state =
 		(struct db_ctdb_parse_record_state *)private_data;
@@ -2302,6 +2325,31 @@ static int db_ctdbd_traverse(uint32_t db_id,
 	return 0;
 }
 
+struct db_ctdb_traverse_newkeys_state {
+	struct tdb_context *ltdb;
+	struct db_context *newkeys;
+};
+
+/*
+ * Collect the keys written in the transaction that are not in the
+ * local tdb yet
+ */
+static int db_ctdb_traverse_newkeys_fn(uint32_t reqid,
+				       struct ctdb_ltdb_header *header,
+				       TDB_DATA key,
+				       TDB_DATA data,
+				       void *private_data)
+{
+	struct db_ctdb_traverse_newkeys_state *state = private_data;
+	int exists;
+
+	exists = tdb_exists(state->ltdb, key);
+	if (exists == 0) {
+		dbwrap_store(state->newkeys, key, tdb_null, 0);
+	}
+	return 0;
+}
+
 static int db_ctdb_traverse_internal(struct db_context *db,
 				     int (*fn)(struct db_record *rec,
 					       void *private_data),
@@ -2336,24 +2384,25 @@ static int db_ctdb_traverse_internal(struct db_context *db,
 			 */
 			struct db_context *newkeys = db_open_rbt(talloc_tos());
 			struct ctdb_marshall_buffer *mbuf = ctx->transaction->m_write;
-			struct ctdb_rec_data_old *rec=NULL;
-			uint32_t i;
+			struct db_ctdb_traverse_newkeys_state newkeys_state = {
+				.ltdb = ltdb,
+				.newkeys = newkeys,
+			};
 			int count = 0;
+			int mret;
 			NTSTATUS status;
 
 			if (newkeys == NULL) {
 				return -1;
 			}
 
-			for (i=0; i<mbuf->count; i++) {
-				TDB_DATA key;
-				rec = db_ctdb_marshall_loop_next_key(
-					mbuf, rec, &key);
-				SMB_ASSERT(rec != NULL);
-
-				if (!tdb_exists(ltdb, key)) {
-					dbwrap_store(newkeys, key, tdb_null, 0);
-				}
+			mret = db_ctdb_marshall_traverse(
+				mbuf,
+				db_ctdb_traverse_newkeys_fn,
+				&newkeys_state);
+			if (mret != 0) {
+				TALLOC_FREE(newkeys);
+				return -1;
 			}
 			status = dbwrap_traverse(newkeys,
 						 traverse_persistent_callback_dbwrap,

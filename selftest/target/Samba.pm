@@ -735,13 +735,19 @@ sub get_interface($)
 		localadmember2    => 61,
 		admemautorid      => 62,
 
+		# 63 is the host side address in selftest/ns/README
 		rootdnsforwarder  => 64,
+
+		# the additional nodes of the cfl_upgrade cluster
+		ctdb3             => 65,
+		ctdb4             => 66,
+		ctdb5             => 67,
 
 		# Note: that you also need to update dns_hub.py when adding a new
 		# multi-DC testenv
-		# update lib/socket_wrapper/socket_wrapper.c
-		#  #define MAX_WRAPPED_INTERFACES 64
-		# if you wish to have more than 64 interfaces
+		# update third_party/socket_wrapper/socket_wrapper.c
+		#  #define MAX_WRAPPED_INTERFACES 128
+		# if you wish to have more than 128 interfaces
 	);
 
 	if (not defined($testenv_iface_mapping{$netbiosname})) {
@@ -1107,6 +1113,14 @@ my @exported_envvars = (
 	"CTDB_SOCKET_NODE2",
 	"CTDB_SERVER_NAME_NODE2",
 	"CTDB_IFACE_IP_NODE2",
+
+	# cfl_upgrade, for selftest/cfl_ssh_fake.sh
+	"SAMBA_CLUSTER_FAKE_PREFIX",
+	"SAMBA_CLUSTER_FAKE_NODES",
+	"SAMBA_CLUSTER_FAKE_CONF_DIR",
+	"SAMBA_CLUSTER_FAKE_SCRIPT",
+	"SAMBA_CLUSTER_FAKE_NEW_BINDIR",
+	"SAMBA_CLUSTER_FAKE_SRCDIR",
 );
 
 sub exported_envvars_str

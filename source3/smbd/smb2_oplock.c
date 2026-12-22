@@ -514,6 +514,7 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 	NTSTATUS status;
 	uint32_t i;
 	struct file_id_buf idbuf;
+	struct downgrade_lease_additional_state *state = NULL;
 
 	DBG_DEBUG("Downgrading %s to %"PRIu32"\n",
 		  file_id_str_buf(id, &idbuf),
@@ -567,10 +568,8 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 		current_state = lease_state;
 	}
 
-	status = NT_STATUS_OK;
-
 	if ((lease_state & ~breaking_to_required) != 0) {
-		struct downgrade_lease_additional_state *state;
+		uint32_t break_flags = 0;
 
 		DBG_INFO("lease state %"PRIu32" not fully broken from "
 			 "%"PRIu32" to %"PRIu32"\n",
@@ -586,34 +585,33 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 			 * see the breaking3 and v2_breaking3 tests.
 			 */
 			breaking_to_requested |= SMB2_LEASE_READ;
+			break_flags =
+				SMB2_NOTIFY_BREAK_LEASE_FLAG_ACK_REQUIRED;
 		}
 
-		state = talloc_zero(client,
-				    struct downgrade_lease_additional_state);
+		state = talloc(client,
+			       struct downgrade_lease_additional_state);
 		if (state == NULL) {
 			TALLOC_FREE(lck);
 			return NT_STATUS_NO_MEMORY;
 		}
 
-		state->im = tevent_create_immediate(state);
+		*state = (struct downgrade_lease_additional_state){
+			.im = tevent_create_immediate(state),
+			.client = client,
+			.break_flags = break_flags,
+			.lease_key = *key,
+			.break_from = current_state,
+			.break_to = breaking_to_requested,
+			.new_epoch = (lease_version > 1) ? epoch : 0,
+		};
 		if (state->im == NULL) {
 			TALLOC_FREE(state);
 			TALLOC_FREE(lck);
 			return NT_STATUS_NO_MEMORY;
 		}
 
-		state->client = client;
-		state->lease_key = *key;
-		state->break_from = current_state;
-		state->break_to = breaking_to_requested;
-		if (lease_version > 1) {
-			state->new_epoch = epoch;
-		}
-
-		if (current_state & (SMB2_LEASE_WRITE|SMB2_LEASE_HANDLE)) {
-			state->break_flags =
-				SMB2_NOTIFY_BREAK_LEASE_FLAG_ACK_REQUIRED;
-		} else {
+		if (break_flags == 0) {
 			/*
 			 * This is an async break without
 			 * SMB2_NOTIFY_BREAK_LEASE_FLAG_ACK_REQUIRED
@@ -625,34 +623,7 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 			breaking_to_requested = 0;
 			breaking_to_required = 0;
 			breaking = false;
-
-			{
-				NTSTATUS set_status;
-
-				set_status = leases_db_set(
-					&sconn->client->global->client_guid,
-					key,
-					current_state,
-					breaking,
-					breaking_to_requested,
-					breaking_to_required,
-					lease_version,
-					epoch);
-
-				if (!NT_STATUS_IS_OK(set_status)) {
-					DBG_DEBUG("leases_db_set failed: %s\n",
-						  nt_errstr(set_status));
-					return set_status;
-				}
-			}
 		}
-
-		tevent_schedule_immediate(state->im,
-					  client->raw_ev_ctx,
-					  downgrade_lease_additional_trigger,
-					  state);
-
-		status = NT_STATUS_OPLOCK_BREAK_IN_PROGRESS;
 	} else {
 		DBG_DEBUG("breaking from %"PRIu32" to %"PRIu32" - "
 			  "expected %"PRIu32"\n",
@@ -665,25 +636,32 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 		breaking = false;
 	}
 
-	{
-		NTSTATUS set_status;
+	status = leases_db_set(client_guid,
+			       key,
+			       current_state,
+			       breaking,
+			       breaking_to_requested,
+			       breaking_to_required,
+			       lease_version,
+			       epoch);
+	if (!NT_STATUS_IS_OK(status)) {
+		DBG_WARNING("leases_db_set failed: %s\n", nt_errstr(status));
+		TALLOC_FREE(state);
+		TALLOC_FREE(lck);
+		return status;
+	}
 
-		set_status = leases_db_set(
-			client_guid,
-			key,
-			current_state,
-			breaking,
-			breaking_to_requested,
-			breaking_to_required,
-			lease_version,
-			epoch);
-
-		if (!NT_STATUS_IS_OK(set_status)) {
-			DBG_DEBUG("leases_db_set failed: %s\n",
-				  nt_errstr(set_status));
-			TALLOC_FREE(lck);
-			return set_status;
-		}
+	if (state != NULL) {
+		/*
+		 * Only announce the next break step once the
+		 * database reflects it.
+		 */
+		tevent_schedule_immediate(state->im,
+					  client->raw_ev_ctx,
+					  downgrade_lease_additional_trigger,
+					  state);
+		state = NULL;
+		status = NT_STATUS_OPLOCK_BREAK_IN_PROGRESS;
 	}
 
 	DBG_DEBUG("Downgrading %s to %"PRIu32" => %s\n",
@@ -1010,6 +988,7 @@ static void process_oplock_break_message(struct messaging_context *msg_ctx,
 			if (!NT_STATUS_IS_OK(set_status)) {
 				DBG_DEBUG("leases_db_set failed: %s\n",
 					  nt_errstr(set_status));
+				TALLOC_FREE(lck);
 				return;
 			}
 		}

@@ -1413,16 +1413,27 @@ static NTSTATUS connect_preferred_dc(TALLOC_CTX *mem_ctx,
 	 * a DC based on response time and not preference.
 	 */
 	if (domain->force_dc) {
-		saf_servername = domain->dcname;
+		/*
+		 * Copy it, domain->dcname is freed below while we
+		 * still need saf_servername.
+		 */
+		if (domain->dcname != NULL) {
+			saf_servername = talloc_strdup(mem_ctx,
+						       domain->dcname);
+			if (saf_servername == NULL) {
+				return NT_STATUS_NO_MEMORY;
+			}
+		}
 	} else {
 		saf_servername = saf_fetch(mem_ctx, domain->name);
 	}
 
 	/*
 	 * Check the negative connection cache before talking to it. It going
-	 * down may have triggered the reconnection.
+	 * down may have triggered the reconnection. A forced DC is
+	 * explicitly asked for, try it even if it failed recently.
 	 */
-	if (saf_servername != NULL) {
+	if ((saf_servername != NULL) && !domain->force_dc) {
 		has_entry = has_negative_conn_cache_entry(domain->name,
 				saf_servername);
 		if (has_entry) {
@@ -1469,9 +1480,12 @@ static NTSTATUS connect_preferred_dc(TALLOC_CTX *mem_ctx,
 		return NT_STATUS_OBJECT_NAME_NOT_FOUND;
 	}
 
-	has_entry = has_negative_conn_cache_entry(domain->name, domain->dcname);
-	if (has_entry) {
-		return NT_STATUS_HOST_UNREACHABLE;
+	if (!domain->force_dc) {
+		has_entry = has_negative_conn_cache_entry(domain->name,
+							  domain->dcname);
+		if (has_entry) {
+			return NT_STATUS_HOST_UNREACHABLE;
+		}
 	}
 
 	lp_ctx = loadparm_init_s3(talloc_tos(), loadparm_s3_helpers());
@@ -1815,11 +1829,17 @@ static NTSTATUS cm_open_connection(struct winbindd_domain *domain,
 				domain,
 				WINBINDD_FAILOVER_DC_CONNECTIVITY,
 				NT_STATUS_DOMAIN_CONTROLLER_NOT_FOUND);
-			/* This is the one place where we will
-			   set the global winbindd offline state
-			   to true, if a "WINBINDD_OFFLINE" entry
-			   is found in the winbindd cache. */
-			set_global_winbindd_state_offline();
+
+			/*
+			 * This is the one place where we will set the
+			 * global winbindd offline state to true, if a
+			 * "WINBINDD_OFFLINE" entry is found in the
+			 * winbindd cache. A forced DC being unreachable
+			 * does not mean we are offline.
+			 */
+			if (!domain->force_dc) {
+				set_global_winbindd_state_offline();
+			}
 			result = NT_STATUS_DOMAIN_CONTROLLER_NOT_FOUND;
 			break;
 		}
@@ -1840,7 +1860,11 @@ static NTSTATUS cm_open_connection(struct winbindd_domain *domain,
 					  WINBINDD_FAILOVER_DC_CONNECTIVITY,
 					  result);
 
-		if (!retry) {
+		/*
+		 * Retrying is about failing over to another DC. With
+		 * a forced DC there is none.
+		 */
+		if (!retry || domain->force_dc) {
 			break;
 		}
 	}

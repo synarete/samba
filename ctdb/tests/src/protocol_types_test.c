@@ -19,6 +19,10 @@
 
 #include "replace.h"
 #include "system/filesys.h"
+#include "system/wait.h"
+
+#include <signal.h>
+#include <sys/resource.h>
 
 #include <assert.h>
 
@@ -83,6 +87,27 @@ PROTOCOL_TYPE3_TEST(struct ctdb_push_record_data, ctdb_push_record_data);
 
 PROTOCOL_TYPE1_TEST(struct sock_packet_header, sock_packet_header);
 
+/*
+ * A record length shorter than the fixed part of a record used to make
+ * the remaining length underflow, so the rest of the record was
+ * parsed beyond the declared length
+ */
+static void test_ctdb_rec_buffer_traverse_short_record(void)
+{
+	uint8_t buf[4 * sizeof(uint32_t)] = {0};
+	struct ctdb_rec_buffer recbuf = {
+		.count = 1,
+		.buf = buf,
+		.buflen = sizeof(buf),
+	};
+	size_t length;
+	int ret;
+
+	/* The record length is 0 */
+	ret = ctdb_rec_buffer_traverse(&recbuf, NULL, &length);
+	assert(ret == EMSGSIZE);
+}
+
 static void test_ctdb_rec_buffer_read_write(void)
 {
 	TALLOC_CTX *mem_ctx = talloc_new(NULL);
@@ -132,6 +157,187 @@ static void test_ctdb_rec_buffer_read_write(void)
 	talloc_free(mem_ctx);
 }
 
+/*
+ * A corrupt file can claim a buffer length that is too large, or more
+ * records than fit in the buffer
+ */
+static void test_ctdb_rec_buffer_read_bad(uint32_t count, size_t buflen)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct ctdb_rec_buffer *p = NULL;
+	char filename[] = "ctdb_rec_buffer_test.XXXXXX";
+	uint32_t db_id = 0;
+	size_t blocks;
+	ssize_t n;
+	int fd, ret;
+	off_t offset;
+	mode_t mask;
+
+	mask = umask(S_IRWXO | S_IRWXG);
+	fd = mkstemp(filename);
+	umask(mask);
+	assert(fd != -1);
+	unlink(filename);
+
+	n = write(fd, &db_id, sizeof(db_id));
+	assert(n == sizeof(db_id));
+	n = write(fd, &count, sizeof(count));
+	assert(n == sizeof(count));
+	n = write(fd, &buflen, sizeof(buflen));
+	assert(n == sizeof(buflen));
+
+	offset = lseek(fd, 0, SEEK_SET);
+	assert(offset == 0);
+
+	blocks = talloc_total_blocks(mem_ctx);
+	ret = ctdb_rec_buffer_read(fd, mem_ctx, &p);
+	assert(ret == EMSGSIZE);
+	assert(talloc_total_blocks(mem_ctx) == blocks);
+
+	close(fd);
+	talloc_free(mem_ctx);
+}
+
+/* A pipe can return less data than requested */
+static void test_ctdb_rec_buffer_read_pipe(void)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct ctdb_rec_buffer *p1 = NULL, *p2 = NULL;
+	char filename[] = "ctdb_rec_buffer_test.XXXXXX";
+	TDB_DATA key = {
+		.dptr = discard_const("key"),
+		.dsize = 3,
+	};
+	TDB_DATA data = {
+		.dptr = discard_const("data"),
+		.dsize = 4,
+	};
+	uint8_t *bytes = NULL;
+	int fd, pfd[2], wstatus, ret;
+	off_t len, offset;
+	ssize_t n;
+	mode_t mask;
+	pid_t pid;
+
+	p1 = ctdb_rec_buffer_init(mem_ctx, rand32());
+	assert(p1 != NULL);
+	ret = ctdb_rec_buffer_add(mem_ctx, p1, rand32(), NULL, key, data);
+	assert(ret == 0);
+
+	mask = umask(S_IRWXO | S_IRWXG);
+	fd = mkstemp(filename);
+	umask(mask);
+	assert(fd != -1);
+	unlink(filename);
+
+	ret = ctdb_rec_buffer_write(p1, fd);
+	assert(ret == 0);
+	len = lseek(fd, 0, SEEK_CUR);
+	assert(len > 0);
+	offset = lseek(fd, 0, SEEK_SET);
+	assert(offset == 0);
+	bytes = talloc_size(mem_ctx, len);
+	assert(bytes != NULL);
+	n = read(fd, bytes, len);
+	assert(n == len);
+	close(fd);
+
+	ret = pipe(pfd);
+	assert(ret == 0);
+
+	pid = fork();
+	assert(pid != -1);
+	if (pid == 0) {
+		off_t i;
+
+		close(pfd[0]);
+		for (i = 0; i < len; i++) {
+			n = write(pfd[1], &bytes[i], 1);
+			assert(n == 1);
+			usleep(1000);
+		}
+		exit(0);
+	}
+	close(pfd[1]);
+
+	ret = ctdb_rec_buffer_read(pfd[0], mem_ctx, &p2);
+	assert(ret == 0);
+	verify_ctdb_rec_buffer(p1, p2);
+	close(pfd[0]);
+
+	assert(waitpid(pid, &wstatus, 0) == pid);
+	assert(WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == 0);
+
+	talloc_free(mem_ctx);
+}
+
+/*
+ * The error from a write that fails after partial progress must be
+ * returned, so run a writer with a limit on the size of files
+ */
+static void test_ctdb_rec_buffer_write_error(void)
+{
+	int wstatus;
+	pid_t pid;
+
+	pid = fork();
+	assert(pid != -1);
+	if (pid == 0) {
+		TALLOC_CTX *mem_ctx = talloc_new(NULL);
+		struct rlimit saved, rl;
+		char filename[] = "ctdb_rec_buffer_test.XXXXXX";
+		uint8_t value[4096] = {0};
+		struct ctdb_rec_buffer *p = NULL;
+		TDB_DATA key = {
+			.dptr = discard_const("key"),
+			.dsize = 3,
+		};
+		TDB_DATA data = {
+			.dptr = value,
+			.dsize = sizeof(value),
+		};
+		mode_t mask;
+		int fd, ret, rc;
+
+		p = ctdb_rec_buffer_init(mem_ctx, 0);
+		assert(p != NULL);
+		ret = ctdb_rec_buffer_add(mem_ctx, p, 0, NULL, key, data);
+		assert(ret == 0);
+
+		mask = umask(S_IRWXO | S_IRWXG);
+		fd = mkstemp(filename);
+		umask(mask);
+		assert(fd != -1);
+		unlink(filename);
+
+		signal(SIGXFSZ, SIG_IGN);
+		ret = getrlimit(RLIMIT_FSIZE, &saved);
+		assert(ret == 0);
+		rl = saved;
+		rl.rlim_cur = 1024;
+		ret = setrlimit(RLIMIT_FSIZE, &rl);
+		assert(ret == 0);
+
+		ret = ctdb_rec_buffer_write(p, fd);
+
+		/*
+		 * Only the soft limit was lowered, so this works.  Exit
+		 * handlers, such as for coverage, need to write files.
+		 */
+		rc = setrlimit(RLIMIT_FSIZE, &saved);
+		assert(rc == 0);
+
+		if (ret != EFBIG) {
+			fprintf(stderr, "Expected EFBIG, got %d\n", ret);
+			exit(1);
+		}
+		exit(0);
+	}
+
+	assert(waitpid(pid, &wstatus, 0) == pid);
+	assert(WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == 0);
+}
+
 static void protocol_types_test(void)
 {
 	TEST_FUNC(ctdb_tdb_data)();
@@ -149,6 +355,7 @@ static void protocol_types_test(void)
 	TEST_FUNC(ctdb_ltdb_header)();
 	TEST_FUNC(ctdb_rec_data)();
 	TEST_FUNC(ctdb_rec_buffer)();
+	test_ctdb_rec_buffer_traverse_short_record();
 	TEST_FUNC(ctdb_traverse_start)();
 	TEST_FUNC(ctdb_traverse_all)();
 	TEST_FUNC(ctdb_traverse_start_ext)();
@@ -190,10 +397,16 @@ static void protocol_types_test(void)
 	TEST_FUNC(sock_packet_header)();
 
 	test_ctdb_rec_buffer_read_write();
+	test_ctdb_rec_buffer_read_bad(0, CTDB_REC_BUFFER_MAX_SIZE);
+	test_ctdb_rec_buffer_read_bad(1, 0);
 }
 
 int main(int argc, const char *argv[])
 {
+	/* These do not depend on random data, so only run them once */
+	test_ctdb_rec_buffer_read_pipe();
+	test_ctdb_rec_buffer_write_error();
+
 	protocol_test_iterate(argc, argv, protocol_types_test);
 	return 0;
 }

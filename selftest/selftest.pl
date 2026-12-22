@@ -981,6 +981,8 @@ if ($opt_testenv) {
 	$ENV{ENVNAME} = $testenv_name;
 
 	my $envvarstr = Samba::exported_envvars_str($testenv_vars);
+	# Not set at all with build rpath, see selftest/wscript
+	my $ld_library_path = $ENV{LD_LIBRARY_PATH} // "";
 
 	my @term_args = ("echo -e \"
 Welcome to the Samba4 Test environment '$testenv_name'
@@ -993,7 +995,7 @@ TORTURE_OPTIONS=\$TORTURE_OPTIONS
 SMB_CONF_PATH=\$SMB_CONF_PATH
 
 $envvarstr
-\" && LD_LIBRARY_PATH=$ENV{LD_LIBRARY_PATH} bash");
+\" && LD_LIBRARY_PATH=$ld_library_path bash");
 	my @term = ();
 	if ($ENV{TERMINAL}) {
 	    @term = ($ENV{TERMINAL});
@@ -1073,7 +1075,14 @@ $envvarstr
 
 		run_testsuite($envname, $name, $cmd, $i, $suitestotal);
 
-		teardown_env($envname) if ($opt_resetup_env);
+		#
+		# An environment can declare itself single use, by setting
+		# RESETUP_ENV. Tear it down after every testsuite, so the next
+		# one provisions it again.
+		#
+		if ($opt_resetup_env or $envvars->{RESETUP_ENV}) {
+			teardown_env($envname);
+		}
 	}
 }
 

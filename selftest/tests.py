@@ -43,6 +43,7 @@ have_liblber = "HAVE_LIBLBER" in config_hash
 
 planpythontestsuite("none", "samba.tests.source")
 planpythontestsuite("none", "samba.tests.source_chars")
+planpythontestsuite("none", "samba.tests.cluster_level_parse")
 
 if have_man_pages_support:
     # This is a unit test which doesn't need any wrappers. We unset LD_PRELOAD
@@ -508,6 +509,10 @@ if with_pam:
                    "${DOMAIN}", "${DC_USERNAME}", "${DC_PASSWORD}",
                    pam_options])
 
+
+if "HAVE_PTHREAD" in config_hash:
+    plantestsuite("samba.unittests.tevent_threaded_wakeup", "none",
+                  [os.path.join(bindir(), "test_tevent_threaded_wakeup")])
 
 plantestsuite("samba.unittests.krb5samba", "none",
               [os.path.join(bindir(), "default/testsuite/unittests/test_krb5samba")])

@@ -35,6 +35,7 @@
 #include "lib/util/samba_util.h"
 #include "lib/util/util_file.h"
 #include "lib/util/sys_rw.h"
+#include "lib/util/sys_rw_data.h"
 #include "lib/util/smb_strtox.h"
 
 #include "common/db_hash.h"
@@ -4948,6 +4949,67 @@ static int control_backupdb(TALLOC_CTX *mem_ctx,
 	return 0;
 }
 
+/*
+ * Read and check the header of a backup file
+ */
+static int db_header_read(int fd,
+			  const char *filename,
+			  struct db_header *db_hdr)
+{
+	struct stat st;
+	ssize_t n;
+	int ret;
+
+	n = read_data(fd, db_hdr, sizeof(struct db_header));
+	if (n == -1 || (size_t)n != sizeof(struct db_header)) {
+		ret = (n == -1) ? errno : EIO;
+		fprintf(stderr,
+			"Failed to read db header from file %s\n",
+			filename);
+		return ret;
+	}
+	db_hdr->name[sizeof(db_hdr->name) - 1] = '\0';
+
+	if (db_hdr->version != DB_VERSION) {
+		fprintf(stderr,
+			"Wrong version of backup file, expected %u, got %lu\n",
+			DB_VERSION,
+			db_hdr->version);
+		return EINVAL;
+	}
+
+	ret = fstat(fd, &st);
+	if (ret != 0) {
+		ret = errno;
+		fprintf(stderr, "Failed to stat file %s\n", filename);
+		return ret;
+	}
+
+	/*
+	 * Each record buffer starts with its database ID, record count
+	 * and length, so the file must be large enough for this many
+	 * buffers.  The size is only known for a regular file - this can
+	 * also be a pipe.
+	 */
+	if (S_ISREG(st.st_mode)) {
+		off_t len = st.st_size - (off_t)sizeof(struct db_header);
+		size_t buf_hdr_len = 2 * sizeof(uint32_t) + sizeof(size_t);
+		uintmax_t max_nbuf = 0;
+
+		if (len > 0) {
+			max_nbuf = (uintmax_t)len / buf_hdr_len;
+		}
+		if ((uintmax_t)db_hdr->nbuf > max_nbuf) {
+			fprintf(stderr,
+				"Backup file %s is truncated\n",
+				filename);
+			return EINVAL;
+		}
+	}
+
+	return 0;
+}
+
 static int control_restoredb(TALLOC_CTX *mem_ctx,
 			     struct ctdb_context *ctdb,
 			     int argc,
@@ -4965,7 +5027,6 @@ static int control_restoredb(TALLOC_CTX *mem_ctx,
 	uint32_t generation;
 	uint32_t *pnn_list;
 	char timebuf[128];
-	ssize_t n;
 	int fd;
 	unsigned long i, count;
 	int ret;
@@ -4988,24 +5049,10 @@ static int control_restoredb(TALLOC_CTX *mem_ctx,
 		db_name = argv[1];
 	}
 
-	n = read(fd, &db_hdr, sizeof(struct db_header));
-	if (n == -1) {
-		ret = errno;
+	ret = db_header_read(fd, argv[0], &db_hdr);
+	if (ret != 0) {
 		close(fd);
-		fprintf(stderr,
-			"Failed to read db header from file %s\n",
-			argv[0]);
 		return ret;
-	}
-	db_hdr.name[sizeof(db_hdr.name) - 1] = '\0';
-
-	if (db_hdr.version != DB_VERSION) {
-		fprintf(stderr,
-			"Wrong version of backup file, expected %u, got %lu\n",
-			DB_VERSION,
-			db_hdr.version);
-		close(fd);
-		return EINVAL;
 	}
 
 	if (db_name == NULL) {
@@ -5274,7 +5321,6 @@ static int control_dumpdbbackup(TALLOC_CTX *mem_ctx,
 	struct db_header db_hdr;
 	char timebuf[128];
 	struct dumpdbbackup_state state;
-	ssize_t n;
 	unsigned long i;
 	int fd, ret;
 
@@ -5291,24 +5337,10 @@ static int control_dumpdbbackup(TALLOC_CTX *mem_ctx,
 		return ret;
 	}
 
-	n = read(fd, &db_hdr, sizeof(struct db_header));
-	if (n == -1) {
-		ret = errno;
+	ret = db_header_read(fd, argv[0], &db_hdr);
+	if (ret != 0) {
 		close(fd);
-		fprintf(stderr,
-			"Failed to read db header from file %s\n",
-			argv[0]);
 		return ret;
-	}
-	db_hdr.name[sizeof(db_hdr.name) - 1] = '\0';
-
-	if (db_hdr.version != DB_VERSION) {
-		fprintf(stderr,
-			"Wrong version of backup file, expected %u, got %lu\n",
-			DB_VERSION,
-			db_hdr.version);
-		close(fd);
-		return EINVAL;
 	}
 
 	strftime(timebuf,

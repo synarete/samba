@@ -398,6 +398,11 @@ samba-ctdb-build:
 samba-ctdb:
   extends: .needs_samba-ctdb-build
 
+samba-ctdb-cfl:
+  extends: .needs_samba-ctdb-build
+  variables:
+    SAMBA_LATEST_STABLE_URL: https://gitlab.com/samba-team/samba.git
+
 samba-ad-dc-ntvfs:
   extends: .needs_samba-def-build
 
@@ -551,6 +556,7 @@ pages:
     - samba-fuzz
     # - ctdb  # TODO
     - samba-ctdb
+    - samba-ctdb-cfl
     - samba-ad-dc-ntvfs
     - samba-admem-mit
     - samba-addc-mit-4a

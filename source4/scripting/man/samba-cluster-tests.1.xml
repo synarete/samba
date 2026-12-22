@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<!DOCTYPE refentry PUBLIC "-//OASIS//DTD DocBook XML V4.2//EN"
+	"http://www.oasis-open.org/docbook/xml/4.2/docbookx.dtd">
+<refentry id="samba-cluster-tests.1">
+
+<refmeta>
+	<refentrytitle>samba-cluster-tests</refentrytitle>
+	<manvolnum>1</manvolnum>
+	<refmiscinfo class="source">Samba</refmiscinfo>
+	<refmiscinfo class="manual">Test Suite</refmiscinfo>
+	<refmiscinfo class="version">4.26</refmiscinfo>
+</refmeta>
+
+
+<refnamediv>
+	<refname>samba-cluster-tests</refname>
+	<refpurpose>Run Samba's cluster tests against a real
+		cluster</refpurpose>
+</refnamediv>
+
+<refsynopsisdiv>
+	<cmdsynopsis>
+		<command>samba-cluster-tests</command>
+		<arg choice="opt">-v</arg>
+		<arg choice="opt">TESTSUITE1</arg>
+		<arg choice="opt">TESTSUITE2</arg>
+		<arg choice="opt">...</arg>
+	</cmdsynopsis>
+</refsynopsisdiv>
+
+<refsect1>
+	<title>DESCRIPTION</title>
+
+	<para>samba-cluster-tests runs the tests for rolling upgrades and
+		cluster functional levels against a cluster of three
+		ctdb nodes, with the Samba packages of a site: a rolling
+		upgrade from a stable build to a new build under load,
+		the same file opened from nodes of both builds, and
+		raising the cluster functional level. Samba's selftest
+		runs the same tests against its cfl_upgrade
+		environment.</para>
+
+	<para>The tests reinstall the nodes, wipe the cluster's state
+		and join the cluster to a domain. Only point them at a
+		cluster you are willing to lose.</para>
+
+	<para>The test client is a separate machine, which reaches the
+		nodes over ssh and SMB. It needs the Python modules of
+		the new build and smbtorture, the nodes only the Samba
+		and ctdb packages under test. The cluster and the
+		helpers which install the packages, start and stop the
+		services and reset the cluster are described by
+		environment variables, see ENVIRONMENT.</para>
+
+	<para>Without arguments all testsuites run,
+		<command>--help</command> lists their names.</para>
+</refsect1>
+
+
+<refsect1>
+	<title>OPTIONS</title>
+
+	<variablelist>
+		<varlistentry><term>-v, --verbose</term>
+			<listitem><para>List every test as it
+				runs.</para></listitem>
+		</varlistentry>
+		<varlistentry><term>-h, --help</term>
+			<listitem><para>Show a short usage summary and the
+				names of the testsuites, the same as in
+				Samba's selftest.</para></listitem>
+		</varlistentry>
+	</variablelist>
+</refsect1>
+
+<refsect1>
+	<title>ENVIRONMENT</title>
+
+	<para>The required variables are
+		SAMBA_CLUSTER_DESTRUCTIVE=yes,
+		SAMBA_CLUSTER_NODES (the nodes in pnn order),
+		SAMBA_CLUSTER_UPGRADE_PACKAGES,
+		SAMBA_CLUSTER_START_SERVICES,
+		SAMBA_CLUSTER_STOP_SERVICES and
+		SAMBA_CLUSTER_RESET_HOOK (the helpers),
+		SAMBA_CLUSTER_DOMAIN, SAMBA_CLUSTER_REALM,
+		SAMBA_CLUSTER_NETBIOS_NAME, and the accounts
+		SAMBA_CLUSTER_SMB_USERNAME,
+		SAMBA_CLUSTER_SMB_PASSWORD,
+		SAMBA_CLUSTER_JOIN_USERNAME and
+		SAMBA_CLUSTER_JOIN_PASSWORD. README.cluster-tests.md in
+		the Samba sources and the documentation of the
+		<command>samba.tests.cluster</command> Python module
+		describe them, the optional ones and what the helpers
+		are called with.</para>
+</refsect1>
+
+<refsect1>
+	<title>EXAMPLES</title>
+
+	<para>Run all tests, with the variables set:</para>
+
+	<para><command>samba-cluster-tests -v</command></para>
+
+	<para>Run only the rolling upgrade:</para>
+
+	<para><command>samba-cluster-tests -v samba.tests.cfl.rolling_upgrade</command></para>
+</refsect1>
+
+<refsect1>
+	<title>NOTES</title>
+
+	<para>samba-cluster-tests is installed with the path to the
+		Python modules of its build, so it also works when they
+		are installed outside of Python's default path. With
+		the modules in Python's path, <command>python3 -m
+		samba.tests.cluster_run</command> does the same.</para>
+
+	<para>In the Samba build tree, run samba-cluster-tests as
+		<command>bin/samba-cluster-tests</command> from the top
+		directory.</para>
+</refsect1>
+
+<refsect1>
+	<title>VERSION</title>
+
+	<para>This man page is correct for version 4.26 of the Samba
+		suite.</para>
+</refsect1>
+
+<refsect1>
+	<title>SEE ALSO</title>
+
+	<para><citerefentry><refentrytitle>smbtorture</refentrytitle>
+	<manvolnum>1</manvolnum></citerefentry>,
+	<citerefentry><refentrytitle>ctdb</refentrytitle>
+	<manvolnum>1</manvolnum></citerefentry></para>
+
+</refsect1>
+
+<refsect1>
+	<title>AUTHOR</title>
+
+	<para>This utility is part of the
+		<ulink url="http://www.samba.org/">Samba</ulink> suite,
+		which is developed by the global
+		<ulink url="http://www.samba.org/samba/team/">Samba
+		Team</ulink>.</para>
+
+</refsect1>
+
+</refentry>

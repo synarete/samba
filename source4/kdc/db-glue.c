@@ -283,60 +283,10 @@ static int samba_kdc_entry_destructor(struct samba_kdc_entry *p)
 	return 0;
 }
 
-/*
- * Sort keys in descending order of strength.
- *
- * Explanation from Greg Hudson:
- *
- * To encrypt tickets only the first returned key is used by the MIT KDC.  The
- * other keys just communicate support for session key enctypes, and aren't
- * really used.  The encryption key for the ticket enc part doesn't have
- * to be of a type requested by the client. The session key enctype is chosen
- * based on the client preference order, limited by the set of enctypes present
- * in the server keys (unless the string attribute is set on the server
- * principal overriding that set).
- */
-
-static int sdb_key_strength_priority(krb5_enctype etype)
-{
-	static const krb5_enctype etype_list[] = {
-		ENCTYPE_AES256_CTS_HMAC_SHA1_96,
-		ENCTYPE_AES128_CTS_HMAC_SHA1_96,
-		ENCTYPE_DES3_CBC_SHA1,
-		ENCTYPE_ARCFOUR_HMAC,
-		ENCTYPE_DES_CBC_MD5,
-		ENCTYPE_DES_CBC_MD4,
-		ENCTYPE_DES_CBC_CRC,
-		ENCTYPE_NULL
-	};
-	int i;
-
-	for (i = 0; i < ARRAY_SIZE(etype_list); i++) {
-		if (etype == etype_list[i]) {
-			break;
-		}
-	}
-
-	return ARRAY_SIZE(etype_list) - i;
-}
-
 static int sdb_key_strength_cmp(const struct sdb_key *k1, const struct sdb_key *k2)
 {
-	int p1 = sdb_key_strength_priority(KRB5_KEY_TYPE(&k1->key));
-	int p2 = sdb_key_strength_priority(KRB5_KEY_TYPE(&k2->key));
-
-	if (p1 == p2) {
-		return 0;
-	}
-
-	if (p1 > p2) {
-		/*
-		 * Higher priority comes first
-		 */
-		return -1;
-	} else {
-		return 1;
-	}
+	return krb5_enctype_strength_cmp(KRB5_KEY_TYPE(&k1->key),
+					 KRB5_KEY_TYPE(&k2->key));
 }
 
 static void samba_kdc_sort_keys(struct sdb_keys *keys)
@@ -2074,19 +2024,8 @@ static krb5_error_code samba_kdc_message2entry(krb5_context context,
 	struct ldb_val computer_val = data_blob_string_const("computer");
 	struct ldb_val gmsa_oc_val = data_blob_string_const("msDS-GroupManagedServiceAccount");
 	int domain_functional_level = dsdb_functional_level(kdc_db_ctx->samdb);
-	uint32_t config_default_supported_enctypes = lpcfg_kdc_default_domain_supported_enctypes(lp_ctx);
-	uint32_t domain_default_supported_enctypes =
-		domain_functional_level >= DS_DOMAIN_FUNCTION_2008
-			? ENC_HMAC_SHA1_96_AES128 | ENC_HMAC_SHA1_96_AES256
-			: ENC_RC4_HMAC_MD5 | ENC_HMAC_SHA1_96_AES256_SK;
-	uint32_t default_supported_enctypes =
-		config_default_supported_enctypes != 0
-			? config_default_supported_enctypes
-			: domain_default_supported_enctypes;
-	uint32_t supported_enctypes
-		= ldb_msg_find_attr_as_uint(msg,
-					    "msDS-SupportedEncryptionTypes",
-					    default_supported_enctypes);
+	uint32_t supported_enctypes = dsdb_supported_enctypes(
+		kdc_db_ctx->samdb, lp_ctx, msg);
 	uint32_t pa_supported_enctypes;
 	uint32_t supported_session_etypes;
 	uint32_t available_enctypes = 0;
@@ -2113,10 +2052,6 @@ static krb5_error_code samba_kdc_message2entry(krb5_context context,
 	tmp_ctx = talloc_new(mem_ctx);
 	if (tmp_ctx == NULL) {
 		return ENOMEM;
-	}
-
-	if (supported_enctypes == 0) {
-		supported_enctypes = default_supported_enctypes;
 	}
 
 	if (domain_functional_level >= DS_DOMAIN_FUNCTION_2008) {
@@ -2710,8 +2645,6 @@ static krb5_error_code samba_kdc_message2entry(krb5_context context,
 		 */
 #ifdef SAMBA4_USES_HEIMDAL
 		if (is_krbtgt) {
-			unsigned int i = 0;
-
 			/*
 			 * The krbtgt account, having no reason to
 			 * issue tickets encrypted in weaker keys,
@@ -2742,22 +2675,10 @@ static krb5_error_code samba_kdc_message2entry(krb5_context context,
 			 * stripping out weaker keys — would interact with key
 			 * management.
 			 */
-
-			for (i = 1; i < entry->keys.len; i++) {
-				sdb_key_free(&entry->keys.val[i]);
+			ret = sdb_entry_retain_strongest_key(entry);
+			if (ret) {
+				goto out;
 			}
-			entry->keys.len = 1;
-			if (entry->etypes != NULL) {
-				entry->etypes->len = MIN(entry->etypes->len, 1);
-			}
-			for (i = 1; i < entry->old_keys.len; i++) {
-				sdb_key_free(&entry->old_keys.val[i]);
-			}
-			entry->old_keys.len = MIN(entry->old_keys.len, 1);
-			for (i = 1; i < entry->older_keys.len; i++) {
-				sdb_key_free(&entry->older_keys.val[i]);
-			}
-			entry->older_keys.len = MIN(entry->older_keys.len, 1);
 		}
 #endif
 	} else if (kdc_db_ctx->rodc) {

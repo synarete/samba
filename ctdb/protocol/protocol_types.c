@@ -23,6 +23,9 @@
 #include <talloc.h>
 #include <tdb.h>
 
+#include "lib/util/sys_rw.h"
+#include "lib/util/sys_rw_data.h"
+
 #include "protocol.h"
 #include "protocol_private.h"
 #include "protocol_api.h"
@@ -1498,17 +1501,17 @@ int ctdb_ltdb_header_extract(TDB_DATA *data, struct ctdb_ltdb_header *header)
 
 size_t ctdb_rec_data_len(struct ctdb_rec_data *in)
 {
-	uint32_t u32;
+	uint32_t u32 = 0;
+	size_t len;
 
-	u32 = ctdb_uint32_len(&in->reqid) +
-		ctdb_tdb_datan_len(&in->key) +
-		ctdb_tdb_datan_len(&in->data);
+	len = ctdb_uint32_len(&in->reqid) + ctdb_tdb_datan_len(&in->key) +
+	      ctdb_tdb_datan_len(&in->data);
 
 	if (in->header != NULL) {
-		u32 += ctdb_ltdb_header_len(in->header);
+		len += ctdb_ltdb_header_len(in->header);
 	}
 
-	return ctdb_uint32_len(&u32) + u32;
+	return ctdb_uint32_len(&u32) + len;
 }
 
 void ctdb_rec_data_push(struct ctdb_rec_data *in, uint8_t *buf, size_t *npush)
@@ -1566,6 +1569,13 @@ static int ctdb_rec_data_pull_data(uint8_t *buf, size_t buflen,
 	offset += np;
 
 	if (buflen < u32) {
+		return EMSGSIZE;
+	}
+	/*
+	 * The length includes the length itself, the reqid and the
+	 * lengths of the key and data, so it can't be shorter than these
+	 */
+	if (u32 < 4 * sizeof(uint32_t)) {
 		return EMSGSIZE;
 	}
 	len = u32;
@@ -1785,9 +1795,12 @@ int ctdb_rec_buffer_add(TALLOC_CTX *mem_ctx, struct ctdb_rec_buffer *recbuf,
 	recdata.data = data;
 
 	len = ctdb_rec_data_len(&recdata);
+	if (len > SIZE_MAX - recbuf->buflen) {
+		return EMSGSIZE;
+	}
 
-	ptr = talloc_realloc(mem_ctx, recbuf->buf, uint8_t,
-			     recbuf->buflen + len);
+	/* talloc_realloc() takes an unsigned int count */
+	ptr = talloc_realloc_size(mem_ctx, recbuf->buf, recbuf->buflen + len);
 	if (ptr == NULL) {
 		return ENOMEM;
 	}
@@ -1846,62 +1859,91 @@ int ctdb_rec_buffer_write(struct ctdb_rec_buffer *recbuf, int fd)
 {
 	ssize_t n;
 
-	n = write(fd, &recbuf->db_id, sizeof(uint32_t));
+	n = sys_write_full(fd, &recbuf->db_id, sizeof(uint32_t));
 	if (n == -1 || (size_t)n != sizeof(uint32_t)) {
-		return (errno != 0 ? errno : EIO);
+		return (n == -1) ? errno : EIO;
 	}
-	n = write(fd, &recbuf->count, sizeof(uint32_t));
+	n = sys_write_full(fd, &recbuf->count, sizeof(uint32_t));
 	if (n == -1 || (size_t)n != sizeof(uint32_t)) {
-		return (errno != 0 ? errno : EIO);
+		return (n == -1) ? errno : EIO;
 	}
-	n = write(fd, &recbuf->buflen, sizeof(size_t));
+	n = sys_write_full(fd, &recbuf->buflen, sizeof(size_t));
 	if (n == -1 || (size_t)n != sizeof(size_t)) {
-		return (errno != 0 ? errno : EIO);
+		return (n == -1) ? errno : EIO;
 	}
-	n = write(fd, recbuf->buf, recbuf->buflen);
+	n = sys_write_full(fd, recbuf->buf, recbuf->buflen);
 	if (n == -1 || (size_t)n != recbuf->buflen) {
-		return (errno != 0 ? errno : EIO);
+		return (n == -1) ? errno : EIO;
 	}
 
 	return 0;
 }
 
+/*
+ * Record buffers are built using talloc_realloc(), so the length of a
+ * valid buffer is less than talloc's maximum allocation size.  This is
+ * MAX_TALLOC_SIZE, which talloc does not export.
+ */
+#define CTDB_REC_BUFFER_MAX_SIZE 0x10000000
+
 int ctdb_rec_buffer_read(int fd, TALLOC_CTX *mem_ctx,
 			 struct ctdb_rec_buffer **out)
 {
 	struct ctdb_rec_buffer *recbuf;
+	struct ctdb_rec_data empty = {
+		.header = NULL,
+	};
 	ssize_t n;
+	int ret;
 
 	recbuf = talloc(mem_ctx, struct ctdb_rec_buffer);
 	if (recbuf == NULL) {
 		return ENOMEM;
 	}
 
-	n = read(fd, &recbuf->db_id, sizeof(uint32_t));
+	n = read_data(fd, &recbuf->db_id, sizeof(uint32_t));
 	if (n == -1 || (size_t)n != sizeof(uint32_t)) {
-		return (errno != 0 ? errno : EIO);
+		ret = (n == -1) ? errno : EIO;
+		goto fail;
 	}
-	n = read(fd, &recbuf->count, sizeof(uint32_t));
+	n = read_data(fd, &recbuf->count, sizeof(uint32_t));
 	if (n == -1 || (size_t)n != sizeof(uint32_t)) {
-		return (errno != 0 ? errno : EIO);
+		ret = (n == -1) ? errno : EIO;
+		goto fail;
 	}
-	n = read(fd, &recbuf->buflen, sizeof(size_t));
+	n = read_data(fd, &recbuf->buflen, sizeof(size_t));
 	if (n == -1 || (size_t)n != sizeof(size_t)) {
-		return (errno != 0 ? errno : EIO);
+		ret = (n == -1) ? errno : EIO;
+		goto fail;
+	}
+	if (recbuf->buflen >= CTDB_REC_BUFFER_MAX_SIZE) {
+		ret = EMSGSIZE;
+		goto fail;
+	}
+	/* No record is shorter than an empty one */
+	if (recbuf->count > recbuf->buflen / ctdb_rec_data_len(&empty)) {
+		ret = EMSGSIZE;
+		goto fail;
 	}
 
 	recbuf->buf = talloc_size(recbuf, recbuf->buflen);
 	if (recbuf->buf == NULL) {
-		return ENOMEM;
+		ret = ENOMEM;
+		goto fail;
 	}
 
-	n = read(fd, recbuf->buf, recbuf->buflen);
+	n = read_data(fd, recbuf->buf, recbuf->buflen);
 	if (n == -1 || (size_t)n != recbuf->buflen) {
-		return (errno != 0 ? errno : EIO);
+		ret = (n == -1) ? errno : EIO;
+		goto fail;
 	}
 
 	*out = recbuf;
 	return 0;
+
+fail:
+	talloc_free(recbuf);
+	return ret;
 }
 
 size_t ctdb_traverse_start_len(struct ctdb_traverse_start *in)

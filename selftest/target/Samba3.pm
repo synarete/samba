@@ -73,6 +73,16 @@ sub new($$) {
 	return $self;
 }
 
+#
+# The daemons a clustered node runs, by binary name.
+#
+# check_or_start() starts these three for every node, see
+# setup_clustered_samba(); nmbd is not one of them. respawn.sh and
+# node_samba.sh keep the same list, so that a restart on another build
+# replaces exactly what was started.
+#
+my @cluster_node_daemons = ("samba-dcerpcd", "winbindd", "smbd");
+
 sub teardown_env($$)
 {
 	my ($self, $envvars) = @_;
@@ -157,6 +167,64 @@ sub teardown_env_samba($$)
 	return 0;
 }
 
+#
+# Whether $pid is $name of the node in $node_prefix: the pidfile outlives
+# the daemon, so the pid may be another process by now. ctdbd finds its
+# node through CTDB_BASE, the Samba daemons through their configuration.
+#
+sub is_node_daemon($$$)
+{
+	my ($pid, $name, $node_prefix) = @_;
+
+	my $exe = readlink("/proc/$pid/exe");
+	return 0 unless (defined($exe));
+	$exe =~ s/ \(deleted\)$//;
+	return 0 unless ($exe =~ m{/\Q$name\E$});
+
+	my ($file, $want) = ($name eq "ctdbd") ?
+		("environ", "CTDB_BASE=$node_prefix") :
+		("cmdline", "--configfile=$node_prefix/lib/server.conf");
+	open(my $fh, "<", "/proc/$pid/$file") or return 0;
+	my $data = do { local $/; <$fh> };
+	close($fh);
+
+	return scalar(grep { $_ eq $want } split(/\0/, $data // ""));
+}
+
+#
+# Make sure a daemon of a clustered node is gone: TERM, wait up to ten
+# seconds, then KILL. $group: signal its process group, not just it.
+#
+sub kill_node_leftover($$$$$)
+{
+	my ($name, $pidfile, $group, $node, $node_prefix) = @_;
+
+	return unless (-e $pidfile);
+
+	open(PIDFILE, "<$pidfile") or return;
+	my $pid = <PIDFILE>;
+	close(PIDFILE);
+
+	return unless (defined($pid));
+	chomp($pid);
+	return unless ($pid =~ /^\d+$/);
+	return unless (kill(0, $pid));
+	return unless (is_node_daemon($pid, $name, $node_prefix));
+
+	warn("$name pid $pid on node $node did not stop, terminating it");
+
+	my $target = $group ? -$pid : $pid;
+	kill("TERM", $target);
+	for (my $t = 0; $t < 10; $t++) {
+		last unless (kill(0, $pid));
+		sleep(1);
+	}
+	if (kill(0, $pid)) {
+		warn("$name pid $pid still there, killing");
+		kill("KILL", $target);
+	}
+}
+
 sub teardown_env_ctdb($$)
 {
 	my ($self, $data) = @_;
@@ -169,6 +237,74 @@ sub teardown_env_ctdb($$)
 			if (defined($nodes->[$i])) {
 				$self->teardown_env_samba($nodes->[$i]);
 			}
+		}
+	}
+
+	my $prefix = $data->{CTDB_PREFIX};
+	if (defined($prefix)) {
+		my $nodes = $data->{CTDB_NODES};
+		my $num_nodes = $data->{NUM_NODES} // 0;
+		my @node_prefixes = ();
+
+		for (my $i = 0; $i < $num_nodes; $i++) {
+			$node_prefixes[$i] = "$prefix/node.$i";
+			if (defined($nodes) and defined($nodes->[$i])) {
+				$node_prefixes[$i] = $nodes->[$i]->{NODE_PREFIX};
+			}
+		}
+
+		#
+		# The Samba daemons first, as on a real node. respawn.sh
+		# gives each of them a process group of its own, so an
+		# orphan is possible if the wrapper ever goes away first.
+		#
+		for (my $i = 0; $i < $num_nodes; $i++) {
+			foreach my $daemon (@cluster_node_daemons) {
+				kill_node_leftover($daemon,
+					"$node_prefixes[$i]/respawn/$daemon.pid",
+					1, $i, $node_prefixes[$i]);
+			}
+		}
+
+		#
+		# A node which was upgraded runs a ctdbd started by
+		# selftest/cfl_ssh_fake.sh rather than by check_or_start_ctdb(),
+		# and that one does not hold the pipe below, so closing it would
+		# leave the node running. Ask them all to shut down first;
+		# closing the pipe still covers whatever did not hear it.
+		#
+		my $cmd = "ctdb/tests/local_daemons.sh $prefix stop all";
+
+		print STDERR "STOPPING CTDBD (all nodes)\n";
+
+		#
+		# local_daemons.sh works CTDB_SOCKET and CTDB_BASE out per
+		# node and does not like them set already, and
+		# Samba::export_envvars() leaves node 0's in our own
+		# environment after a test has run.
+		#
+		delete local $ENV{CTDB_SOCKET};
+		delete local $ENV{CTDB_BASE};
+
+		my $rc = system($cmd);
+		if ($rc != 0) {
+			warn("\"$cmd\" failed: $rc");
+		}
+
+		#
+		# "ctdb shutdown" waits for ctdbd to go away, but a broken
+		# cluster can keep it from going: ctdb_shutdown_takeover()
+		# waits for a takeover run, up to the shutdown failover
+		# timeout, and the tool gives up after its maxruntime. A node
+		# left behind would take its databases and sockets into the
+		# next environment, which RESETUP_ENV and
+		# --resetup-environment both make a real possibility, so
+		# make sure of it.
+		#
+		for (my $i = 0; $i < $num_nodes; $i++) {
+			kill_node_leftover("ctdbd",
+				"$node_prefixes[$i]/run/ctdbd.pid", 0, $i,
+				$node_prefixes[$i]);
 		}
 	}
 
@@ -257,6 +393,7 @@ sub check_env($$)
 
 	clusteredmember             => ["ad_dc"],
 	clusteredmember_msg_upgrade => ["ad_dc"],
+	cfl_upgrade                 => ["ad_dc"],
 );
 
 %Samba3::ENV_DEPS_POST = ();
@@ -329,6 +466,14 @@ sub setup_nt4_dc
 
 	$vars or return undef;
 
+	$vars->{DOMSID} = $vars->{SAMSID};
+	$vars->{DC_SERVER} = $vars->{SERVER};
+	$vars->{DC_SERVER_IP} = $vars->{SERVER_IP};
+	$vars->{DC_SERVER_IPV6} = $vars->{SERVER_IPV6};
+	$vars->{DC_NETBIOSNAME} = $vars->{NETBIOSNAME};
+	$vars->{DC_USERNAME} = $vars->{USERNAME};
+	$vars->{DC_PASSWORD} = $vars->{PASSWORD};
+
 	if (not $self->check_or_start(
 		env_vars => $vars,
 		samba_dcerpcd => "yes",
@@ -337,14 +482,6 @@ sub setup_nt4_dc
 		smbd => "yes")) {
 	       return undef;
 	}
-
-	$vars->{DOMSID} = $vars->{SAMSID};
-	$vars->{DC_SERVER} = $vars->{SERVER};
-	$vars->{DC_SERVER_IP} = $vars->{SERVER_IP};
-	$vars->{DC_SERVER_IPV6} = $vars->{SERVER_IPV6};
-	$vars->{DC_NETBIOSNAME} = $vars->{NETBIOSNAME};
-	$vars->{DC_USERNAME} = $vars->{USERNAME};
-	$vars->{DC_PASSWORD} = $vars->{PASSWORD};
 
 	return $vars;
 }
@@ -391,14 +528,6 @@ sub setup_nt4_dc_schannel
 
 	$vars or return undef;
 
-	if (not $self->check_or_start(
-		env_vars => $vars,
-		nmbd => "yes",
-		winbindd => "yes",
-		smbd => "yes")) {
-	       return undef;
-	}
-
 	$vars->{DOMSID} = $vars->{SAMSID};
 	$vars->{DC_SERVER} = $vars->{SERVER};
 	$vars->{DC_SERVER_IP} = $vars->{SERVER_IP};
@@ -406,6 +535,14 @@ sub setup_nt4_dc_schannel
 	$vars->{DC_NETBIOSNAME} = $vars->{NETBIOSNAME};
 	$vars->{DC_USERNAME} = $vars->{USERNAME};
 	$vars->{DC_PASSWORD} = $vars->{PASSWORD};
+
+	if (not $self->check_or_start(
+		env_vars => $vars,
+		nmbd => "yes",
+		winbindd => "yes",
+		smbd => "yes")) {
+	       return undef;
+	}
 
 	return $vars;
 }
@@ -478,14 +615,6 @@ sub setup_nt4_member
 	    return undef;
 	}
 
-	if (not $self->check_or_start(
-		env_vars => $ret,
-		nmbd => "yes",
-		winbindd => "yes",
-		smbd => "yes")) {
-	       return undef;
-	}
-
 	$ret->{DOMSID} = $nt4_dc_vars->{DOMSID};
 	$ret->{DC_SERVER} = $nt4_dc_vars->{SERVER};
 	$ret->{DC_SERVER_IP} = $nt4_dc_vars->{SERVER_IP};
@@ -494,23 +623,190 @@ sub setup_nt4_member
 	$ret->{DC_USERNAME} = $nt4_dc_vars->{USERNAME};
 	$ret->{DC_PASSWORD} = $nt4_dc_vars->{PASSWORD};
 
+	if (not $self->check_or_start(
+		env_vars => $ret,
+		nmbd => "yes",
+		winbindd => "yes",
+		smbd => "yes")) {
+	       return undef;
+	}
+
 	return $ret;
+}
+
+#
+# The latest stable build, which a mixed version environment runs some of
+# its nodes from, taken from SELFTEST_LATEST_STABLE_BINDIR.
+#
+sub latest_stable_samba3($)
+{
+	my ($self) = @_;
+
+	my $bindir = $ENV{SELFTEST_LATEST_STABLE_BINDIR};
+	if (not defined($bindir)) {
+		warn("a mixed version cluster needs SELFTEST_LATEST_STABLE_BINDIR " .
+		     "pointing at the other build's bin directory\n");
+		return undef;
+	}
+
+	my $abs_bindir = abs_path($bindir);
+	my $srcdir = abs_path("$bindir/..");
+
+	if (not defined($abs_bindir) or not -x "$abs_bindir/smbd") {
+		warn("SELFTEST_LATEST_STABLE_BINDIR=$bindir " .
+		     "has no smbd\n");
+		return undef;
+	}
+
+	return new Samba3($self->{SambaCtx},
+			  $abs_bindir,
+			  $srcdir,
+			  $self->{server_maxtime});
+}
+
+#
+# Shared configuration of the clustered domain member environments
+#
+sub cluster_member_options($)
+{
+	my ($node_prefix) = @_;
+
+	my $require_mutexes = "dbwrap_tdb_require_mutexes:* = yes";
+	if (($ENV{SELFTEST_DONT_REQUIRE_TDB_MUTEX_SUPPORT} // '') eq "1") {
+		$require_mutexes = "" ;
+	}
+
+	return "
+       security = ADS
+       clustering = yes
+       server signing = on
+       rpc start on demand helpers = false
+       rpcd witness:include node ips = yes
+       include = registry
+       dbwrap_tdb_mutexes:* = yes
+       ${require_mutexes}
+       sync machine password to keytab = $node_prefix/keytab0:account_name:machine_password:sync_kvno
+       persistent handles = yes
+       smb3 directory leases = yes
+";
+}
+
+#
+# The share a clustered member imports into its registry, with
+# "net conf import".
+#
+sub cluster_registry_share()
+{
+	return "
+[registry_share]
+	copy = tmp
+	comment = smb username is [%U]
+";
+}
+
+#
+# The smb.conf of a node of a cluster the cfl_upgrade tests run against.
+# $args{extra_globals} is what a selftest node needs on top.
+#
+sub cfl_node_conf(%)
+{
+	my (%args) = @_;
+	my $member_options = cluster_member_options($args{node_prefix});
+
+	return "[global]
+	workgroup = $args{domain}
+	realm = $args{realm}
+
+	# One machine account for the whole cluster, and the name the join
+	# uses and every node authenticates to the DC with. It has to be the
+	# same everywhere, which is why it is here rather than per node.
+	netbios name = $args{netbios_name}
+
+	winbind use default domain = no
+	template shell = /bin/false
+	idmap config * : backend = tdb
+	idmap config * : range = 1000000-1999999
+	idmap config $args{domain} : backend = rid
+	idmap config $args{domain} : range = 2000000-2999999
+
+	#
+	# A rolling upgrade runs two Samba versions in one cluster, and
+	# smbd_claim_version() refuses to start a node whose version
+	# differs from the one already claimed: it takes a write lock,
+	# blocks for 60 seconds and then exits with
+	# NT_STATUS_SXS_VERSION_CONFLICT, never reaching daemon_ready() and
+	# so never opening a socket.
+	#
+	allow unsafe cluster upgrade = yes
+
+	#
+	# samba.tests.cluster joins the cluster with an offline join after
+	# each reset, from provisioning data it keeps. A machine password
+	# the nodes changed themselves would make that data, and so the
+	# next join, outdated.
+	#
+	machine password timeout = 0
+$args{extra_globals}
+$member_options
+#
+# The share the tests use. They only open, read and write files, so it
+# has the default VFS stack whatever [global] says.
+#
+# With uid_wrapper every file belongs to the user running selftest,
+# not to the uid the SMB user is mapped to, so files and directories
+# need to be writable for everyone, as the load writes to them.
+#
+[cfl]
+	path = $args{prefix}/shared
+	read only = no
+	vfs objects =
+	create mask = 0777
+	directory mask = 0777
+
+# The same, continuously available, for persistent handles
+[cfl_ca]
+	path = $args{prefix}/shared
+	read only = no
+	vfs objects = acl_xattr xattr_tdb
+	create mask = 0777
+	directory mask = 0777
+	continuous availability = yes
+	posix locking = no
+	kernel share modes = no
+	kernel oplocks = no
+
+# What the registry share copies, see cluster_registry_share()
+[tmp]
+	path = $args{prefix}/shared
+";
 }
 
 sub setup_clusteredmember
 {
 	my ($self, $prefix, $dcvars) = @_;
 
-	return setup_clustered_samba($self, $prefix, $dcvars);
+	return setup_clustered_samba($self, $prefix, $dcvars, undef, 0,
+				     "CLUSTEREDMEMBER");
 }
 
 sub setup_clustered_samba
 {
-	my ($self, $prefix, $dcvars, %args) = @_;
+	my ($self, $prefix, $dcvars, $mixed, $node_base, $netbios_name, %args) = @_;
+	$node_base //= 0;
+	$netbios_name //= "CLUSTEREDMEMBER";
 	my $count = 0;
 	my $rc;
 	my @retvals = ();
+	my @node_objs = ();
 	my $ret;
+
+	#
+	# The build each node runs: this one, except for the nodes $mixed
+	# lists, which run the stable build. With $mixed defined, even as
+	# an empty list, the nodes run like those of a real cluster, from
+	# respawn.sh and with cfl_node_conf().
+	#
+	my @node_builds = ($self) x 3;
 
 	# If we didn't build with ADS, pretend this env was never available
 	if (not $self->have_ads()) {
@@ -522,11 +818,44 @@ sub setup_clustered_samba
 	# Use this to pre-seed cluster_level.tdb with a specific level.
 	my $pre_smbd_hook = $args{pre_smbd_hook};
 
-	print "PROVISIONING CLUSTEREDMEMBER...\n";
+	print "PROVISIONING $netbios_name...\n";
+
+	# Environment changes below are for this cluster's daemons only, not
+	# for selftest.pl and the environments set up after this one.
+	local %ENV = %ENV;
+
+	if ($mixed and @{$mixed}) {
+		if (grep { m{^bin/shared(/private)?$} }
+		    split(/:/, $ENV{LD_LIBRARY_PATH} // "")) {
+			warn("a mixed version cluster needs a build with " .
+			     "rpath, not --disable-rpath\n");
+			return undef;
+		}
+
+		#
+		# libquic-ko-wrapper.so is LD_PRELOADed from this tree and pulls
+		# in this tree's libngtcp2-private-samba.so and
+		# libngtcp2-crypto-gnutls-private-samba.so through its own
+		# RUNPATH. Those sonames are then already loaded when the other
+		# build loads libauthkrb5, so it binds to the wrong version and
+		# the process dies.  Drop it, a mixed version cluster does not
+		# test QUIC.
+		#
+		my @preload = grep { !m{/libquic-ko-wrapper\.so$} }
+			      split(/:/, $ENV{LD_PRELOAD} // "");
+		$ENV{LD_PRELOAD} = join(":", @preload);
+		delete $ENV{QUIC_KO_WRAPPER};
+
+		my $stable = latest_stable_samba3($self);
+		if (not defined($stable)) {
+			return undef;
+		}
+		$node_builds[$_] = $stable foreach (@{$mixed});
+	}
 
 	mkdir($prefix, 0777);
 
-	my $ctdb_data = $self->setup_ctdb($prefix);
+	my $ctdb_data = $self->setup_ctdb($prefix, $node_base, \@node_builds);
 
 	if (not $ctdb_data) {
 		print "No ctdb data\n";
@@ -555,31 +884,18 @@ sub setup_clustered_samba
 		my $server_name = $node->{SERVER_NAME};
 		my $pub_iface = $node->{SOCKET_WRAPPER_DEFAULT_IFACE};
 		my $node_prefix = $node->{NODE_PREFIX};
+		my $node_self = $node_builds[$i];
 
 		print "CTDB_BASE=${node_prefix}\n";
 		print "CTDB_SOCKET=${socket}\n";
-
-		my $require_mutexes = "dbwrap_tdb_require_mutexes:* = yes";
-		if ($ENV{SELFTEST_DONT_REQUIRE_TDB_MUTEX_SUPPORT} // '' eq "1") {
-			$require_mutexes = "" ;
-		}
+		print "BINDIR=$node_self->{bindir}\n";
 
 		my $member_options = "
-       security = ADS
        workgroup = $dcvars->{DOMAIN}
        realm = $dcvars->{REALM}
        password server = $dcvars->{SERVER}
-       server signing = on
-       clustering = yes
-       rpc start on demand helpers = false
-       rpcd witness:include node ips = yes
        ctdbd socket = ${socket}
-       include = registry
-       dbwrap_tdb_mutexes:* = yes
-       ${require_mutexes}
-       sync machine password to keytab = $node_prefix/keytab0:account_name:machine_password:sync_kvno
-       persistent handles = yes
-       smb3 directory leases = yes
+" . cluster_member_options($node_prefix) . "
        smbd:FSCTL_SMBTORTURE = yes
        clusteredmember:stop_node = $prefix/stop_node.sh
        clusteredmember:start_node = $prefix/start_node.sh
@@ -598,12 +914,12 @@ sub setup_clustered_samba
 	posix locking = no
 ";
 
-		my $node_ret = $self->provision(
+		my $node_ret = $node_self->provision(
 		    prefix => "$node_prefix",
 		    domain => $dcvars->{DOMAIN},
 		    server => "$server_name",
 		    password => "clustermember8pass",
-		    netbios_name => "CLUSTEREDMEMBER",
+		    netbios_name => $netbios_name,
 		    share_dir => "${prefix}/shared",
 		    extra_options => $member_options,
 		    no_delete_prefix => 1);
@@ -611,6 +927,52 @@ sub setup_clustered_samba
 			print "Provision node $i failed\n";
 			teardown_env($self, $ctdb_data);
 			return undef;
+		}
+
+		# Needed by finish_setup_after_start() on node 0.
+		$node_ret->{DOMSID} = $dcvars->{DOMSID};
+
+		#
+		# A node of a mixed cluster runs what a real node runs, see
+		# cfl_node_conf(), rather than the generic smb.conf provision()
+		# wrote, plus the selftest plumbing. provision() still runs
+		# for the users, directories and keytab it creates.
+		#
+		if ($mixed) {
+			my $interfaces = Samba::get_interfaces_config($server_name);
+			my $conffile = $node_ret->{SERVERCONFFILE};
+
+			unless (open(CONF, ">$conffile")) {
+				warn("Unable to open $conffile");
+				teardown_env($self, $node_ret);
+				teardown_env($self, $ctdb_data);
+				return undef;
+			}
+			print CONF cfl_node_conf(
+				domain => $dcvars->{DOMAIN},
+				realm => $dcvars->{REALM},
+				netbios_name => $netbios_name,
+				prefix => $prefix,
+				node_prefix => $node_prefix,
+				extra_globals => "
+	interfaces = $interfaces
+	bind interfaces only = yes
+	private dir = $node_prefix/private
+	binddns dir = $node_prefix/bind-dns
+	pid directory = $node_prefix/pid
+	lock directory = $node_prefix/lockdir
+	state directory = $node_prefix/lockdir
+	cache directory = $node_prefix/lockdir
+	ncalrpc dir = $node_prefix/ncalrpc
+	winbindd socket directory = $node_prefix/wbsock
+	nmbd:socket dir = $node_prefix/nmbd
+	log file = $node_prefix/logs/log.%m
+	logging = file
+	include system krb5 conf = no
+	password server = $dcvars->{SERVER}
+	ctdbd socket = $socket
+");
+			close(CONF);
 		}
 
 		my $registry_share_template = "$node_ret->{SERVERCONFFILE}.registry_share_template";
@@ -621,15 +983,11 @@ sub setup_clustered_samba
 			return undef;
 		}
 
-		print REGISTRYCONF "
-[registry_share]
-	copy = tmp
-	comment = smb username is [%U]
-";
+		print REGISTRYCONF cluster_registry_share();
 
 		close(REGISTRYCONF);
 
-		my $net = Samba::bindir_path($self, "net");
+		my $net = Samba::bindir_path($node_self, "net");
 		my $cmd = "";
 
 		$cmd .= "UID_WRAPPER_ROOT=1 ";
@@ -643,7 +1001,7 @@ sub setup_clustered_samba
 			return undef;
 		}
 
-		my $nmblookup = Samba::bindir_path($self, "nmblookup");
+		my $nmblookup = Samba::bindir_path($node_self, "nmblookup");
 		$count = 0;
 		do {
 			print "Waiting for the LOGON SERVER registration ...\n";
@@ -663,6 +1021,7 @@ sub setup_clustered_samba
 		}
 
 		push(@retvals, $node_ret);
+		push(@node_objs, $node_self);
 	}
 
 	$ret = {%$ctdb_data, %{$retvals[0]}};
@@ -684,7 +1043,7 @@ sub setup_clustered_samba
 
 	$ret->{KRB5_CONFIG} = $ctx->{krb5_conf};
 
-	my $net = Samba::bindir_path($self, "net");
+	my $net = Samba::bindir_path($node_objs[0], "net");
 	my $cmd = "NSS_WRAPPER_HOSTS='$ret->{NSS_WRAPPER_HOSTS}' ";
 	$cmd .= "UID_WRAPPER_ROOT=1 ";
 	$cmd .= "SOCKET_WRAPPER_DEFAULT_IFACE=\"$ret->{SOCKET_WRAPPER_DEFAULT_IFACE}\" ";
@@ -702,6 +1061,7 @@ sub setup_clustered_samba
 
 	for (my $i=0; $i<@retvals; $i++) {
 		my $node_provision = $retvals[$i];
+		my $node = $nodes->[$i];
 		my $ok;
 
 		# The one-time setup is only needed on node 0,
@@ -709,12 +1069,16 @@ sub setup_clustered_samba
 		# between the nodes via ctdb.
 		my $finish_setup = ($i == 0) ? "yes" : "no";
 
-		$ok = $self->check_or_start(
+		$ok = $node_objs[$i]->check_or_start(
 		    env_vars => $node_provision,
 		    samba_dcerpcd => "yes",
 		    winbindd => "yes",
 		    smbd => "yes",
 		    finish_setup => $finish_setup,
+		    # Only a mixed cluster changes the build a node runs;
+		    # elsewhere the daemons start directly, so that valgrind
+		    # and gdb wrap the daemon rather than respawn.sh.
+		    respawn_script => ($mixed ? $node->{RESPAWN_SCRIPT} : undef),
 		    child_cleanup => sub {
 			map {
 			    my $fh = $_->{STDIN_PIPE};
@@ -833,6 +1197,7 @@ sub setup_clusteredmember_msg_upgrade
 	};
 
 	my $ret = setup_clustered_samba($self, $prefix, $dcvars,
+					undef, 0, "CLUSTEREDMEMBER_MSG_UPGRADE",
 					pre_smbd_hook => $hook);
 
 	# The test raises the cluster level, which cannot be lowered again,
@@ -840,6 +1205,84 @@ sub setup_clusteredmember_msg_upgrade
 	if (ref($ret) eq "HASH") {
 		$ret->{RESETUP_ENV} = 1;
 	}
+	return $ret;
+}
+
+#
+# A cluster for rolling upgrade tests
+#
+sub setup_cfl_upgrade
+{
+	my ($self, $prefix, $dcvars) = @_;
+
+	#
+	# Every node starts on the stable build, if there is one. Without
+	# SELFTEST_LATEST_STABLE_BINDIR they run this build, for the tests
+	# which only need one.
+	#
+	my $stable_nodes = [];
+	if ($ENV{SELFTEST_LATEST_STABLE_BINDIR}) {
+		$stable_nodes = [0, 1, 2];
+	}
+	my $ret = setup_clustered_samba($self, $prefix, $dcvars,
+					$stable_nodes, 3, "CFLMEMBER");
+	if (ref($ret) ne "HASH") {
+		return $ret;
+	}
+	$ret->{RESETUP_ENV} = 1;
+
+	#
+	# What selftest/cfl_ssh_fake.sh needs, so that the cluster tests,
+	# samba.tests.cluster, can run against these nodes, see
+	# source3/selftest/tests.py: the configuration its reset
+	# hook installs, here the one the nodes already run with, and where
+	# the fake finds the nodes and both builds.
+	#
+	my $abs_prefix = abs_path($prefix);
+	my $conf_dir = "$abs_prefix/cfl_ssh_fake/conf";
+	my @names = ();
+
+	mkdir("$abs_prefix/cfl_ssh_fake", 0777);
+	mkdir($conf_dir, 0777);
+	for (my $idx = 0; $idx < $ret->{NUM_NODES}; $idx++) {
+		my $node_prefix = $ret->{"CTDB_BASE_NODE${idx}"};
+		my $node_conf_dir = "$conf_dir/node$idx";
+		my %files = (
+			"smb.conf" => undef,
+			"cluster_registry.conf" => cluster_registry_share(),
+		);
+
+		push(@names, $ret->{"CTDB_SERVER_NAME_NODE${idx}"});
+		mkdir($node_conf_dir, 0777);
+
+		unless (open(SRC, "<$node_prefix/lib/server.conf")) {
+			warn("Unable to open $node_prefix/lib/server.conf");
+			teardown_env($self, $ret);
+			return undef;
+		}
+		$files{"smb.conf"} = do { local $/; <SRC> };
+		close(SRC);
+
+		foreach my $name (keys %files) {
+			unless (open(CONF, ">$node_conf_dir/$name")) {
+				warn("Unable to open $node_conf_dir/$name");
+				teardown_env($self, $ret);
+				return undef;
+			}
+			print CONF $files{$name};
+			close(CONF);
+		}
+	}
+
+	$ret->{SAMBA_CLUSTER_FAKE_PREFIX} = $abs_prefix;
+	$ret->{SAMBA_CLUSTER_FAKE_NODES} = join(",", @names);
+	$ret->{SAMBA_CLUSTER_FAKE_CONF_DIR} = $conf_dir;
+	$ret->{SAMBA_CLUSTER_FAKE_SCRIPT} =
+		abs_path("$self->{srcdir}/selftest/cfl_ssh_fake.sh");
+	$ret->{SAMBA_CLUSTER_FAKE_NEW_BINDIR} =
+		abs_path(Samba::bindir_path($self, "."));
+	$ret->{SAMBA_CLUSTER_FAKE_SRCDIR} = abs_path($self->{srcdir});
+
 	return $ret;
 }
 
@@ -2631,7 +3074,8 @@ sub read_pid($$)
 # builds up the cmd args to run an s3 binary (i.e. smbd, nmbd, etc)
 sub make_bin_cmd
 {
-	my ($self, $binary, $env_vars, $options, $valgrind, $dont_log_stdout) = @_;
+	my ($self, $binary, $env_vars, $options, $valgrind, $dont_log_stdout,
+	    $respawn) = @_;
 
 	my @optargs = ();
 	if (defined($options)) {
@@ -2649,7 +3093,19 @@ sub make_bin_cmd
 	if (not defined($dont_log_stdout)) {
 		push(@args, "--debug-stdout");
 	}
-	return (@preargs, $binary, @args, @optargs);
+
+	my @bin = ($binary);
+	if (defined($respawn)) {
+		#
+		# Name the daemon instead of giving its path, so that
+		# respawn.sh resolves it against the build the node runs
+		# now rather than the one it was provisioned with.
+		#
+		my ($name) = $binary =~ m{([^/]+)$};
+		@bin = ($respawn, $name);
+	}
+
+	return (@preargs, @bin, @args, @optargs);
 }
 
 sub check_or_start($$) {
@@ -2661,6 +3117,7 @@ sub check_or_start($$) {
 	my $samba_dcerpcd = $args{samba_dcerpcd} // "no";
 	my $finish_setup = $args{finish_setup} // "yes";
 	my $child_cleanup = $args{child_cleanup};
+	my $respawn = $args{respawn_script};
 
 	my $STDIN_READER;
 
@@ -2675,7 +3132,8 @@ sub check_or_start($$) {
 	    $env_vars,
 	    $ENV{SAMBA_DCERPCD_OPTIONS},
 	    $ENV{SAMBA_DCERPCD_VALGRIND},
-	    $ENV{SAMBA_DCERPCD_DONT_LOG_STDOUT});
+	    $ENV{SAMBA_DCERPCD_DONT_LOG_STDOUT},
+	    $respawn);
 	push(@full_cmd, '--libexec-rpcds');
 
 	my $samba_dcerpcd_envs = Samba::get_env_for_process(
@@ -2730,7 +3188,8 @@ sub check_or_start($$) {
 	@full_cmd = $self->make_bin_cmd($binary, $env_vars,
 					 $ENV{WINBINDD_OPTIONS},
 					 $ENV{WINBINDD_VALGRIND},
-					 $ENV{WINBINDD_DONT_LOG_STDOUT});
+					 $ENV{WINBINDD_DONT_LOG_STDOUT},
+					 $respawn);
 
 	# fork and exec() winbindd in the child process
 	$daemon_ctx = {
@@ -2753,7 +3212,8 @@ sub check_or_start($$) {
 	$binary = Samba::bindir_path($self, "smbd");
 	@full_cmd = $self->make_bin_cmd($binary, $env_vars,
 					 $ENV{SMBD_OPTIONS}, $ENV{SMBD_VALGRIND},
-					 $ENV{SMBD_DONT_LOG_STDOUT});
+					 $ENV{SMBD_DONT_LOG_STDOUT},
+					 $respawn);
 
 	# fork and exec() smbd in the child process
 	$daemon_ctx = {
@@ -4478,12 +4938,13 @@ sub finish_setup_after_start($$)
 ##
 ## provision and start of ctdb
 ##
-sub setup_ctdb($$)
+sub setup_ctdb($$$$)
 {
-	my ($self, $prefix) = @_;
-	my $num_nodes = 3;
+	my ($self, $prefix, $node_base, $node_builds) = @_;
+	my $num_nodes = scalar(@{$node_builds});
 
-	my $data = $self->provision_ctdb($prefix, $num_nodes);
+	my $data = $self->provision_ctdb($prefix, $num_nodes, $node_base,
+					 $node_builds);
 	$data or return undef;
 
 	my $rc = $self->check_or_start_ctdb($data);
@@ -4501,9 +4962,9 @@ sub setup_ctdb($$)
 	return $data;
 }
 
-sub provision_ctdb($$$$)
+sub provision_ctdb($$$$$)
 {
-	my ($self, $prefix, $num_nodes) = @_;
+	my ($self, $prefix, $num_nodes, $node_base, $node_builds) = @_;
 	my $rc;
 	my $abs_prefix = abs_path($prefix);
 	my $ctdb = abs_path(Samba::bindir_path($self, "ctdb"));
@@ -4519,6 +4980,20 @@ sub provision_ctdb($$$$)
 	mkdir ($prefix, 0777);
 
 	print "CREATE CTDB TEST ENVIRONMENT in '$prefix'...\n";
+
+	#
+	# A ctdbd of an earlier run which ended without teardown does not
+	# always go away with it: one that selftest/cfl_ssh_fake.sh
+	# restarted reads /dev/null, not selftest's pipe. Its pid file goes
+	# with the rm below, so stop it now.
+	#
+	foreach my $node_prefix (glob("$prefix/node.*")) {
+		my ($i) = ($node_prefix =~ m{/node\.(\d+)$});
+		next unless (defined($i));
+		kill_node_leftover("ctdbd", "$node_prefix/run/ctdbd.pid", 0,
+				   $i, $node_prefix);
+	}
+
 	#
 	# ctdb/tests/scripts/common.sh installs the event scripts with
 	# "cp -pr", which keeps the mode of the source tree. A task which
@@ -4536,7 +5011,7 @@ sub provision_ctdb($$$$)
 	my @nodes = ();
 	for (my $i = 0; $i < $num_nodes; $i++) {
 		my %node = ();
-		my $server_name = "ctdb${i}";
+		my $server_name = "ctdb" . ($node_base + $i);
 		my $pub_iface = Samba::get_interface($server_name);
 		my $ip = Samba::get_ipv4_addr($server_name);
 
@@ -4622,6 +5097,186 @@ sub provision_ctdb($$$$)
 	}
 
 	my $srcdir_abs = abs_path($self->{srcdir});
+
+	#
+	# A node's daemons are started as
+	#
+	#   timelimit <maxtime> <node>/respawn.sh <daemon> <args...>
+	#
+	# rather than with the daemon's path, so that the build a node runs
+	# can be changed while the environment is up, see the upgrade helper
+	# of selftest/cfl_ssh_fake.sh.
+	#
+	# The wrapper takes the place the daemon used to have, which is what
+	# makes a restart invisible to the rest of selftest: it is
+	# timelimit's child, so it is the process group leader timelimit
+	# signals, and timelimit, whose pid is recorded as <DAEMON>_TL_PID,
+	# stays, so teardown_env_samba() keeps working across a restart. It
+	# passes its own stdin on, which is the pipe selftest closes to make
+	# the daemons exit, and it starts nothing new once that pipe is gone.
+	#
+	my $respawn_tmpl = <<'RESPAWN_END';
+#!/bin/bash
+#
+# Run one node daemon, from the build named in @STATE@/bindir.
+#
+# Exit with the daemon when it exits, unless a restart was asked for by
+# creating <daemon>.respawn, in which case wait for <daemon>.hold to go
+# away and then start whichever build bindir names by then.
+# node_samba.sh uses the hold to keep the daemons down, e.g. until the node
+# has rejoined the cluster on another build.
+#
+
+state="@STATE@"
+
+name="$1"
+if [ -z "$name" ]; then
+	echo "usage: $0 <daemon> [args...]" >&2
+	exit 1
+fi
+shift
+
+#
+# Hold on to our stdin and hand it to the daemon explicitly.
+#
+# It is the pipe selftest closes to make the daemons exit, but a shell
+# gives a background command /dev/null unless it is redirected, and smbd
+# only watches stdin for EOF when it is a pipe or a socket, see
+# smbd_main(). Without this the daemons would never notice the pipe
+# going away.
+#
+exec 3<&0
+
+#
+# Job control, so that the daemon runs in a process group of its own.
+#
+# smbd's killkids() does kill(0, SIGTERM) when the parent goes down, see
+# source3/smbd/server.c, and --no-process-group leaves smbd in our group,
+# so without this taking smbd down takes this script with it and there is
+# nothing left to start the next one. Job control in a script without a
+# terminal is why this is a bash script: /bin/sh need not support it.
+#
+set -m
+
+#
+# Which also means a signal meant for us no longer reaches the daemon, so
+# pass it on. That is the path teardown takes: timelimit signals our
+# process group, which now holds only us.
+#
+pid=
+forward_signal()
+{
+	if [ -n "$pid" ]; then
+		kill -TERM "-$pid" 2>/dev/null
+	fi
+	exit 0
+}
+trap forward_signal TERM INT QUIT
+
+while : ; do
+	bindir=$(cat "$state/bindir") || exit 1
+
+	MAKE_TEST_BINARY="$bindir/$name"
+	export MAKE_TEST_BINARY
+
+	# And the nss_wrapper module of that build: it talks to winbindd,
+	# which need not understand the module of another build.
+	if [ -n "${NSS_WRAPPER_MODULE_SO_PATH:-}" ]; then
+		NSS_WRAPPER_MODULE_SO_PATH="$bindir/plugins/libnss_wrapper_winbind.so.2"
+		export NSS_WRAPPER_MODULE_SO_PATH
+	fi
+
+	"$bindir/$name" "$@" <&3 &
+	pid=$!
+	echo "$pid" >"$state/$name.pid"
+
+	wait "$pid"
+	rc=$?
+	# Gone, so the pid may be reused: nothing to pass a signal on to.
+	pid=
+
+	if [ ! -e "$state/$name.respawn" ]; then
+		exit $rc
+	fi
+	rm -f "$state/$name.respawn"
+
+	while [ -e "$state/$name.hold" ]; do
+		sleep 1
+	done
+
+	echo "respawn.sh: restarting $name from $(cat "$state/bindir")" >&2
+done
+RESPAWN_END
+
+
+	for (my $i = 0; $i < $num_nodes; $i++) {
+		my $node_prefix = $nodes[$i]->{NODE_PREFIX};
+		my $state = "$node_prefix/respawn";
+
+		unless (mkdir($state) or -d $state) {
+			warn("Unable to create '$state'");
+			return undef;
+		}
+
+		#
+		# The build this node starts from. The upgrade helper of
+		# selftest/cfl_ssh_fake.sh rewrites it; everything which
+		# starts a daemon on the node reads it
+		# back, so ctdbd and smbd never disagree about the version.
+		#
+		my $node_self = $node_builds->[$i];
+
+		my $bindir_file = "$state/bindir";
+		unless (open(BINDIR, ">$bindir_file")) {
+			warn("Unable to open '$bindir_file'");
+			return undef;
+		}
+		print BINDIR abs_path($node_self->{bindir}) . "\n";
+		close(BINDIR);
+
+		#
+		# ctdb refuses to run a cluster whose nodes do not agree on
+		# their major.minor version: ctdb_request_keepalive() shuts
+		# the newcomer down with
+		#
+		#   Keepalive version mismatch 0x0004001a != 0x00040019
+		#   CTDB Cluster with mixed versions, cannot continue
+		#
+		# which is exactly what a node coming back on a new build
+		# is. AllowMixedVersions turns that off, the way 'allow
+		# unsafe cluster upgrade' turns off smbd's version claim,
+		# and an upgrade is what both are for.
+		#
+		# Only for a mixed environment. Everywhere else the check is
+		# worth keeping.
+		#
+		if (grep { $_ != $self } @{$node_builds}) {
+			my $tunables = "$node_prefix/ctdb.tunables";
+
+			unless (open(TUNABLES, ">$tunables")) {
+				warn("Unable to open '$tunables'");
+				return undef;
+			}
+			print TUNABLES "AllowMixedVersions = 1\n";
+			close(TUNABLES);
+		}
+
+		my $path = "$node_prefix/respawn.sh";
+		my $script = $respawn_tmpl;
+
+		$script =~ s/\@STATE\@/$state/g;
+
+		unless (open(SCRIPT, ">$path")) {
+			warn("Unable to open '$path'");
+			return undef;
+		}
+		print SCRIPT $script;
+		close(SCRIPT);
+		chmod 0755, $path;
+
+		$nodes[$i]->{RESPAWN_SCRIPT} = $path;
+		$nodes[$i]->{RESPAWN_STATE} = $state;
+	}
 
 	#
 	# Helpers used by smbd:FSCTL_SMBTORTURE, see
@@ -4725,6 +5380,170 @@ NODE_SCRIPT_END
 		chmod 0755, $path;
 	}
 
+	#
+	# Stop or start the Samba daemons of one node while its ctdbd keeps
+	# running, e.g. for a test which changes cluster_level.tdb, which
+	# has to happen while no Samba process has the level cached. It
+	# uses respawn.sh's hold file to keep the daemons down, so only
+	# the nodes of a cluster started with respawn.sh support it.
+	#
+	my $node_samba_tmpl = <<'NODE_SAMBA_END';
+#!/bin/sh
+#
+# Stop or start the Samba daemons of ctdb node $2:
+#
+#   node_samba.sh stop <pnn>
+#   node_samba.sh start <pnn>
+#
+# ctdbd keeps running. "stop" keeps the daemons down with respawn.sh's
+# hold file until "start", which waits for smbd and winbindd to answer.
+# Both work with the build the node runs now, see respawn/bindir.
+#
+
+prefix="@PREFIX@"
+daemons="@DAEMONS@"
+timeout=90
+
+action="$1"
+pnn="$2"
+if [ -z "$pnn" ]; then
+	echo "usage: $0 stop|start <pnn>" >&2
+	exit 1
+fi
+
+node="$prefix/node.$pnn"
+state="$node/respawn"
+conf="$node/lib/server.conf"
+
+# The pid respawn.sh recorded for daemon $1, if it is still that daemon
+# of this node: the pidfile outlives the daemon, and the pid may have
+# been reused by now.
+daemon_pid()
+{
+	_pid=$(cat "$state/$1.pid" 2>/dev/null) || return 0
+	{ tr '\0' '\n' <"/proc/$_pid/cmdline"; } 2>/dev/null |
+		grep -qxF -- "--configfile=$conf" && echo "$_pid"
+	return 0
+}
+
+# Wait for a condition, $1 seconds, $2 a description, rest the test.
+wait_for()
+{
+	_t="$1"
+	_desc="$2"
+	shift 2
+
+	_limit="$_t"
+	while [ "$_t" -gt 0 ]; do
+		if "$@"; then
+			return 0
+		fi
+		sleep 1
+		_t=$((_t - 1))
+	done
+
+	echo "Timed out after ${_limit}s waiting for $_desc" >&2
+	return 1
+}
+
+samba_stop()
+{
+	for d in $daemons; do
+		touch "$state/$d.hold"
+	done
+
+	for d in $daemons; do
+		pid=$(daemon_pid "$d")
+		[ -n "$pid" ] || continue
+
+		#
+		# Only for a daemon which runs: respawn.sh removes this
+		# when the daemon exits, a leftover would restart the next
+		# one when it exits at teardown.
+		#
+		touch "$state/$d.respawn"
+		kill -TERM "$pid" 2>/dev/null
+
+		#
+		# Wait for its whole process group, which respawn.sh gives
+		# it: smbd exits without waiting for its children, which may
+		# still be closing their opens in the databases.
+		#
+		wait_for "$timeout" "$d on node $pnn to exit" \
+			sh -c "! kill -0 -- -$pid 2>/dev/null" || return 1
+	done
+}
+
+#
+# smbd answering says it got past cluster_level_db_check() and has a
+# messaging context.
+#
+smbd_answers()
+{
+	UID_WRAPPER_INITIAL_RUID=0 UID_WRAPPER_INITIAL_EUID=0 \
+		"$bindir/smbcontrol" "--configfile=$conf" smbd ping \
+		>/dev/null 2>&1
+}
+
+#
+# And winbindd, which authenticates the domain users the tests connect
+# with.
+#
+winbindd_answers()
+{
+	SELFTEST_WINBINDD_SOCKET_DIR="$node/wbsock" \
+		"$bindir/wbinfo" --ping-dc >/dev/null 2>&1
+}
+
+samba_start()
+{
+	bindir=$(cat "$state/bindir") || return 1
+
+	for d in $daemons; do
+		rm -f "$state/$d.hold"
+	done
+
+	wait_for "$timeout" "smbd on node $pnn" smbd_answers || {
+		tail -n 50 "$node/smbd_test.log" >&2 2>/dev/null
+		return 1
+	}
+
+	wait_for "$timeout" "winbindd on node $pnn" winbindd_answers || {
+		tail -n 50 "$node/winbindd_test.log" >&2 2>/dev/null
+		return 1
+	}
+}
+
+case "$action" in
+stop)
+	samba_stop || exit 1
+	;;
+start)
+	samba_start || exit 1
+	;;
+*)
+	echo "usage: $0 stop|start <pnn>" >&2
+	exit 1
+	;;
+esac
+
+exit 0
+NODE_SAMBA_END
+
+	my $daemons = join(" ", @cluster_node_daemons);
+	my $node_samba_path = "$abs_prefix/node_samba.sh";
+
+	$node_samba_tmpl =~ s/\@PREFIX\@/$abs_prefix/g;
+	$node_samba_tmpl =~ s/\@DAEMONS\@/$daemons/g;
+
+	unless (open(SCRIPT, ">$node_samba_path")) {
+		warn("Unable to open '$node_samba_path'");
+		return undef;
+	}
+	print SCRIPT $node_samba_tmpl;
+	close(SCRIPT);
+	chmod 0755, $node_samba_path;
+
 	my %ret = ();
 
 	$ret{CTDB_PREFIX} = "$prefix";
@@ -4754,6 +5573,31 @@ NODE_SCRIPT_END
 	return \%ret;
 }
 
+#
+# The build a node runs now, as the upgrade helper of
+# selftest/cfl_ssh_fake.sh last left it.
+#
+sub read_respawn_bindir($)
+{
+	my ($node) = @_;
+	my $path = "$node->{RESPAWN_STATE}/bindir";
+
+	unless (open(BINDIR, "<$path")) {
+		warn("Unable to open '$path'");
+		return undef;
+	}
+	my $bindir = <BINDIR>;
+	close(BINDIR);
+
+	if (not defined($bindir)) {
+		warn("'$path' is empty");
+		return undef;
+	}
+	chomp($bindir);
+
+	return $bindir;
+}
+
 sub check_or_start_ctdb($$) {
 	my ($self, $data) = @_;
 
@@ -4770,15 +5614,43 @@ sub check_or_start_ctdb($$) {
 
 		$node->{STDIN_PIPE} = $data->{CTDB_STDIN_PIPE};
 
+		#
+		# Each node may run a different Samba build, so start the
+		# ctdbd, and use the ctdb tool, of the build this node runs.
+		#
+		my $bindir = read_respawn_bindir($node);
+		if (not defined($bindir)) {
+			teardown_env_ctdb($self, $data);
+			return 0;
+		}
+
 		my $cmd = "ctdb/tests/local_daemons.sh";
 		my @full_cmd = ("$cmd", "$prefix", "start", "$i");
+		my %env_vars = (
+			CTDBD => "$bindir/ctdbd",
+			CTDB => "$bindir/ctdb",
+		);
+
+		#
+		# MALLOC_PERTURB_ is there to find bugs in the build under
+		# test. A ctdbd of another build, e.g. an older release a
+		# rolling upgrade starts from, runs without it: ctdbd up to
+		# 4.25 grows the DB_PULL buffer for each record, and with
+		# glibc overwriting every freed block a recovery can stall
+		# the whole cluster for longer than the clients wait.
+		#
+		if (abs_path($bindir) ne
+		    abs_path(Samba::bindir_path($self, "."))) {
+			$env_vars{MALLOC_PERTURB_} = "0";
+		}
+
 		my $daemon_ctx = {
 			NAME => "ctdbd",
 			BINARY_PATH => $cmd,
 			FULL_CMD => [ @full_cmd ],
 			TEE_STDOUT => 1,
 			LOG_FILE => "/dev/null",
-			ENV_VARS => {},
+			ENV_VARS => \%env_vars,
 		};
 
 		print "STARTING CTDBD (node ${i})\n";

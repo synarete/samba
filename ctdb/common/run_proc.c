@@ -144,6 +144,14 @@ static int proc_start(struct proc_context *proc, struct tevent_context *ev,
 		exit(64 + ENOEXEC);
 	}
 
+	/*
+	 * Also create the process group here, so it exists before
+	 * anything signals it, even if the child hasn't run yet.  If
+	 * the child has already exec'ed, this fails, but the child
+	 * has created the process group.
+	 */
+	(void)setpgid(proc->pid, proc->pid);
+
 	close(fd[1]);
 
 	proc->fd = fd[0];
@@ -383,14 +391,13 @@ struct tevent_req *run_proc_send(TALLOC_CTX *mem_ctx,
 
 	state->proc->req = req;
 	DLIST_ADD(run_ctx->plist, state->proc);
+	talloc_set_destructor(state, run_proc_state_destructor);
 
 	ret = proc_start(state->proc, ev, path, argv, stdin_fd);
 	if (ret != 0) {
 		tevent_req_error(req, ret);
 		return tevent_req_post(req, ev);
 	}
-
-	talloc_set_destructor(state, run_proc_state_destructor);
 
 	if (! tevent_timeval_is_zero(&timeout)) {
 		struct tevent_req *subreq;
