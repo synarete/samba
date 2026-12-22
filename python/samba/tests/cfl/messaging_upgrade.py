@@ -55,8 +55,8 @@ class MessagingUpgradeTests(ClusterUpgradeTest):
         self.assertEqual(rc, 0, "%s restore debuglevel failed: %s" % (node, out))
 
         # 3. Profile level
-        rc, out = node.run(["smbcontrol", "smbd", "profilelevel", "off"])
-        self.assertEqual(rc, 0, "%s smbcontrol profilelevel off failed: %s" % (node, out))
+        rc, out = node.run(["smbcontrol", "smbd", "profile", "off"])
+        self.assertEqual(rc, 0, "%s smbcontrol profile off failed: %s" % (node, out))
 
         # 4. Reload config
         rc, out = node.run(["smbcontrol", "smbd", "reload-config"])
@@ -74,7 +74,7 @@ class MessagingUpgradeTests(ClusterUpgradeTest):
         """Verify messaging commands and SMB file I/O on all nodes."""
         for node in self.nodes:
             self.verify_messaging_on_node(node)
-        self.assertServingEverywhere()
+            self.assertSmbService(node)
 
     @critical
     def test_messaging_across_level_upgrade(self):
