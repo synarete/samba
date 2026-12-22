@@ -313,68 +313,6 @@ static void test_marshall_buffer(void **state)
 	TALLOC_FREE(frame);
 }
 
-/*
- * The parsers of dbwrap_ctdb.c understand a buffer created by
- * ctdb_rec_buffer_push().
- */
-static void test_marshall_parse_ctdb(void **state)
-{
-	TALLOC_CTX *frame = talloc_stackframe();
-	const uint32_t db_id = 0x51525354;
-	struct ctdb_marshall_buffer *m = NULL;
-	struct ctdb_rec_data_old *r = NULL;
-	const struct marshall_sample *s = NULL;
-	struct ctdb_ltdb_header h, eh;
-	DATA_BLOB blob;
-	TDB_DATA data;
-	size_t i;
-	bool ok;
-
-	blob = marshall_samples_ctdb(frame, db_id);
-	m = (struct ctdb_marshall_buffer *)blob.data;
-
-	assert_int_equal(m->db_id, db_id);
-	assert_int_equal(m->count, ARRAY_SIZE(marshall_samples));
-
-	for (i = 0; i < m->count; i++) {
-		struct ctdb_ltdb_header *ph = NULL;
-		uint32_t reqid = 0;
-		TDB_DATA key;
-
-		s = &marshall_samples[i];
-
-		r = db_ctdb_marshall_loop_next_key(m, r, &key);
-		assert_non_null(r);
-		assert_tdb_data_equal(key, sample_key(s));
-
-		ok = db_ctdb_marshall_buf_parse(r, &reqid, &ph, &data);
-		assert_true(ok);
-		assert_int_equal(reqid, s->reqid);
-		sample_header(s, &eh);
-		assert_header_equal(ph, &eh);
-		assert_tdb_data_equal(data, sample_data(s));
-	}
-	assert_ptr_equal((uint8_t *)r + r->length, blob.data + blob.length);
-
-	/*
-	 * The 3rd sample overwrites the 1st one
-	 */
-	s = &marshall_samples[2];
-	ok = pull_newest_from_marshall_buffer(m, sample_key(s), &h,
-					      frame, &data);
-	assert_true(ok);
-	sample_header(s, &eh);
-	assert_header_equal(&h, &eh);
-	assert_tdb_data_equal(data, sample_data(s));
-
-	ok = pull_newest_from_marshall_buffer(m,
-					      string_tdb_data("ab"),
-					      &h, frame, &data);
-	assert_false(ok);
-
-	TALLOC_FREE(frame);
-}
-
 struct parse_dbwrap_state {
 	size_t idx;
 };
@@ -407,6 +345,54 @@ static int parse_dbwrap_fn(uint32_t reqid,
 	assert_tdb_data_equal(data, sample_data(s));
 
 	return 0;
+}
+
+/*
+ * The parsers of dbwrap_ctdb.c understand a buffer created by
+ * ctdb_rec_buffer_push().
+ */
+static void test_marshall_parse_ctdb(void **state)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	const uint32_t db_id = 0x51525354;
+	struct ctdb_marshall_buffer *m = NULL;
+	struct parse_dbwrap_state pstate = {
+		.idx = 0,
+	};
+	const struct marshall_sample *s = NULL;
+	struct ctdb_ltdb_header h, eh;
+	DATA_BLOB blob;
+	TDB_DATA data;
+	bool ok;
+	int ret;
+
+	blob = marshall_samples_ctdb(frame, db_id);
+	m = (struct ctdb_marshall_buffer *)blob.data;
+
+	assert_int_equal(m->db_id, db_id);
+	assert_int_equal(m->count, ARRAY_SIZE(marshall_samples));
+
+	ret = db_ctdb_marshall_traverse(m, parse_dbwrap_fn, &pstate);
+	assert_int_equal(ret, 0);
+	assert_int_equal(pstate.idx, ARRAY_SIZE(marshall_samples));
+
+	/*
+	 * The 3rd sample overwrites the 1st one
+	 */
+	s = &marshall_samples[2];
+	ok = pull_newest_from_marshall_buffer(m, sample_key(s), &h,
+					      frame, &data);
+	assert_true(ok);
+	sample_header(s, &eh);
+	assert_header_equal(&h, &eh);
+	assert_tdb_data_equal(data, sample_data(s));
+
+	ok = pull_newest_from_marshall_buffer(m,
+					      string_tdb_data("ab"),
+					      &h, frame, &data);
+	assert_false(ok);
+
+	TALLOC_FREE(frame);
 }
 
 /*
