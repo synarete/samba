@@ -2274,6 +2274,9 @@ if have_cluster_support:
     planpythontestsuite("cfl_upgrade",
                         "samba.tests.cfl.raise_level",
                         environ=cfl_ssh_fake_environ)
+    planpythontestsuite("cfl_upgrade",
+                        "samba.tests.cfl.messaging_upgrade",
+                        environ=cfl_ssh_fake_environ)
 
 planpythontestsuite("fileserver_smb1", "samba.tests.smb3unix")
 planpythontestsuite("fileserver_smb1", "samba.tests.reparsepoints")

@@ -47,6 +47,7 @@ TESTS = [
     "samba.tests.cfl.rolling_upgrade",
     "samba.tests.cfl.cross_node_locking",
     "samba.tests.cfl.raise_level",
+    "samba.tests.cfl.messaging_upgrade",
 ]
 
 
